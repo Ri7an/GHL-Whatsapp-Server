@@ -1,0 +1,83 @@
+import logging
+from contextlib import asynccontextmanager
+import httpx
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+
+from app.config import get_settings
+from app.database import Base, SessionLocal, engine
+from app.routers import admin, auth, portal, webhooks
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    _run_safe_migrations()
+    yield
+
+
+def _run_safe_migrations() -> None:
+    is_sqlite = str(engine.url).startswith("sqlite")
+    with engine.begin() as conn:
+        if is_sqlite:
+            cols = {row[1] for row in conn.execute(text("PRAGMA table_info(ghl_locations)")).fetchall()}
+            if "is_active" not in cols:
+                conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT 1"))
+            if "max_numbers" not in cols:
+                conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN max_numbers INTEGER NOT NULL DEFAULT 1"))
+            if "plan_name" not in cols:
+                conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN plan_name VARCHAR(64) NOT NULL DEFAULT 'Standard'"))
+            if "billing_cycle" not in cols:
+                conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN billing_cycle VARCHAR(32) NOT NULL DEFAULT 'monthly'"))
+            if "subscription_expires_at" not in cols:
+                conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN subscription_expires_at DATETIME"))
+        else:
+            conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE"))
+            conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN IF NOT EXISTS max_numbers INTEGER NOT NULL DEFAULT 1"))
+            conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN IF NOT EXISTS plan_name VARCHAR(64) NOT NULL DEFAULT 'Standard'"))
+            conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN IF NOT EXISTS billing_cycle VARCHAR(32) NOT NULL DEFAULT 'monthly'"))
+            conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN IF NOT EXISTS subscription_expires_at TIMESTAMPTZ"))
+
+
+settings = get_settings()
+app = FastAPI(title=settings.app_name, lifespan=lifespan)
+
+app.include_router(auth.router)
+app.include_router(webhooks.router)
+app.include_router(portal.router)
+app.include_router(admin.router)
+
+
+@app.get("/health")
+async def health():
+    db_ok = False
+    try:
+        db = SessionLocal()
+        db.execute(text("SELECT 1"))
+        db_ok = True
+    except Exception:
+        db_ok = False
+    finally:
+        db.close()
+
+    evolution_ok = None
+    if settings.normalized_evolution_url:
+        try:
+            async with httpx.AsyncClient(timeout=5.0) as client:
+                resp = await client.get(settings.normalized_evolution_url)
+                evolution_ok = resp.status_code < 500
+        except Exception:
+            evolution_ok = False
+
+    return JSONResponse(
+        status_code=200 if db_ok else 503,
+        content={
+            "status": "ok" if db_ok else "degraded",
+            "service": settings.app_name,
+            "database": "ok" if db_ok else "error",
+            "evolution_reachable": evolution_ok,
+        },
+    )

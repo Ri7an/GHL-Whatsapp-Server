@@ -1,0 +1,361 @@
+import logging
+from typing import Any, Optional
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.database import get_db
+from app.models import GHLLocation, GHLNumber, LidMapping
+from app.services.evolution import (
+    EvolutionAPIError,
+    EvolutionClient,
+    detect_mediatype,
+    extract_lid_from_send_response,
+    normalize_phone_for_whatsapp,
+)
+from app.services.ghl import GHLAPIError, GHLClient
+from app.services.redis_lid import (
+    lookup_lid_by_phone_in_redis,
+    lookup_phone_by_lid_in_redis,
+)
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/webhooks", tags=["Webhooks"])
+
+
+@router.post("/ghl/outbound")
+async def ghl_outbound_webhook(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    """
+    Receive outbound message webhook from GoHighLevel Custom Conversation Provider
+    or GHL Workflow Custom Action (`data` / `extras`) and send via Evolution API.
+    """
+    payload: dict[str, Any] = await request.json()
+    data_obj = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    extras_obj = payload.get("extras") if isinstance(payload.get("extras"), dict) else {}
+
+    location_id = payload.get("locationId") or extras_obj.get("locationId") or data_obj.get("locationId")
+    contact_id = payload.get("contactId") or extras_obj.get("contactId") or data_obj.get("contactId")
+    phone = payload.get("phone") or data_obj.get("phone") or extras_obj.get("phone")
+    message_text = str(
+        payload.get("message")
+        or payload.get("body")
+        or data_obj.get("message")
+        or data_obj.get("body")
+        or ""
+    ).strip()
+    raw_attachments = payload.get("attachments") or data_obj.get("attachments") or []
+    attachments: list[str] = [raw_attachments] if isinstance(raw_attachments, str) else list(raw_attachments)
+
+    if not location_id:
+        raise HTTPException(status_code=400, detail="Missing locationId in GHL payload.")
+
+    location = db.query(GHLLocation).filter(GHLLocation.location_id == location_id).first()
+    if not location:
+        raise HTTPException(status_code=404, detail=f"Location {location_id} is not registered.")
+    if not location.is_active:
+        raise HTTPException(status_code=403, detail="This sub-account WhatsApp access is suspended.")
+
+    active_num = (
+        db.query(GHLNumber)
+        .filter(GHLNumber.location_id == location_id, GHLNumber.wa_status == "open")
+        .order_by(GHLNumber.is_primary.desc(), GHLNumber.id.asc())
+        .first()
+    )
+    target_instance = active_num.instance_name if active_num else location.instance_name
+
+    ghl = GHLClient()
+    if not phone and contact_id:
+        try:
+            contact = await ghl.get_contact(db, location, contact_id)
+            phone = contact.get("phone")
+        except GHLAPIError as exc:
+            raise HTTPException(status_code=502, detail=f"Failed to fetch contact phone: {exc}") from exc
+
+    if not phone:
+        raise HTTPException(status_code=400, detail="Could not resolve recipient phone number.")
+
+    target_recipient = _resolve_lid_recipient(db, target_instance, phone, contact_id)
+    evolution = EvolutionClient()
+    results = []
+
+    try:
+        if attachments:
+            for idx, media_url in enumerate(attachments):
+                caption = message_text if idx == 0 else ""
+                res = await evolution.send_media(
+                    instance_name=target_instance,
+                    number=target_recipient,
+                    media_url=media_url,
+                    mediatype=detect_mediatype(media_url),
+                    caption=caption,
+                )
+                results.append(res)
+        elif message_text:
+            res = await evolution.send_text(
+                instance_name=target_instance,
+                number=target_recipient,
+                text=message_text,
+            )
+            results.append(res)
+        else:
+            return {"status": "ignored", "reason": "empty message and attachments"}
+    except EvolutionAPIError as exc:
+        raise HTTPException(status_code=502, detail=f"Evolution send failed: {exc}") from exc
+
+    if contact_id and results and not str(target_recipient).endswith("@lid"):
+        lid_jid = extract_lid_from_send_response(results[0])
+        if lid_jid:
+            lid_digits = lid_jid.split("@")[0].split(":")[0]
+            if lid_digits:
+                _save_lid_mapping(db, target_instance, lid_digits, lid_jid, contact_id)
+        else:
+            background_tasks.add_task(_cache_outbound_lid_bg, target_instance, phone, contact_id)
+
+    return {"status": "sent", "instance": target_instance, "results": results}
+
+
+async def _cache_outbound_lid_bg(instance_name: str, phone: str, contact_id: str) -> None:
+    from app.database import SessionLocal
+
+    phone_digits = normalize_phone_for_whatsapp(phone)
+    lid_digits = lookup_lid_by_phone_in_redis(instance_name, phone_digits)
+    lid_jid = f"{lid_digits}@lid" if lid_digits else await EvolutionClient().lookup_phone_lid(instance_name, phone)
+    if not lid_jid:
+        return
+    digits = lid_jid.split("@")[0].split(":")[0]
+    if not digits:
+        return
+    db = SessionLocal()
+    try:
+        _save_lid_mapping(db, instance_name, digits, lid_jid, contact_id)
+    finally:
+        db.close()
+
+
+@router.post("/evolution/{instance_name}")
+async def evolution_instance_webhook(
+    instance_name: str,
+    request: Request,
+    secret: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    """Per-instance webhook endpoint for GHL WhatsApp instances."""
+    settings = get_settings()
+    if settings.webhook_secret and secret != settings.webhook_secret:
+        raise HTTPException(status_code=403, detail="Invalid webhook secret.")
+
+    ghl_number = db.query(GHLNumber).filter(GHLNumber.instance_name == instance_name).first()
+    ghl_location = (
+        db.query(GHLLocation).filter(GHLLocation.location_id == ghl_number.location_id).first()
+        if ghl_number
+        else db.query(GHLLocation).filter(GHLLocation.instance_name == instance_name).first()
+    )
+
+    if not ghl_location:
+        return {"status": "ignored", "reason": "unknown GHL instance"}
+
+    payload: dict[str, Any] = await request.json()
+    raw_event = str(payload.get("event", ""))
+    event = raw_event.upper().replace(".", "_")
+    data = payload.get("data")
+
+    if event == "CONNECTION_UPDATE" and isinstance(data, dict):
+        state = data.get("state")
+        if state:
+            if ghl_number:
+                ghl_number.wa_status = str(state)
+            if not ghl_number or ghl_number.is_primary:
+                ghl_location.wa_status = str(state)
+            db.commit()
+        return {"status": "ok", "event": event, "state": state}
+
+    if event == "MESSAGES_UPSERT":
+        if not ghl_location.is_active:
+            return {"status": "ignored", "reason": "location suspended"}
+
+        messages = data if isinstance(data, list) else [data]
+        ghl = GHLClient()
+        allow_groups = bool(ghl_number.allow_groups) if ghl_number else False
+        custom_tags = [
+            t.strip() for t in (ghl_number.default_tags if ghl_number else "").split(",") if t.strip()
+        ]
+        processed = 0
+
+        for msg in messages:
+            if not isinstance(msg, dict):
+                continue
+
+            key = msg.get("key") or {}
+            if key.get("fromMe"):
+                continue
+
+            remote_jid = str(key.get("remoteJid") or "")
+            if not remote_jid or remote_jid == "status@broadcast":
+                continue
+
+            is_group = remote_jid.endswith("@g.us")
+            if is_group and not allow_groups:
+                continue
+
+            phone, is_lid_only = _extract_sender_info(key, msg)
+            if not phone:
+                continue
+            push_name = msg.get("pushName")
+            text = _extract_message_text(msg.get("message") or {})
+            if not text:
+                continue
+            if is_group:
+                text = f"[Group] {push_name or phone}: {text}"
+
+            try:
+                contact_id = None
+                used_cached_map = False
+                resolved_real_phone = None
+                if is_lid_only and not is_group:
+                    existing_map = (
+                        db.query(LidMapping)
+                        .filter(LidMapping.instance_name == instance_name, LidMapping.lid_digits == phone)
+                        .first()
+                    )
+                    if existing_map and existing_map.ghl_contact_id:
+                        contact_id = existing_map.ghl_contact_id
+                        used_cached_map = True
+                    else:
+                        resolved_real_phone = lookup_phone_by_lid_in_redis(instance_name, phone)
+                        if resolved_real_phone:
+                            phone = resolved_real_phone
+                        elif push_name:
+                            contact_id = await ghl.find_unique_contact_by_name(db, ghl_location, push_name)
+
+                if not contact_id:
+                    contact_id = await ghl.upsert_contact(db, ghl_location, phone=phone, name=push_name)
+
+                tags_to_apply = list(custom_tags)
+                if is_lid_only and not resolved_real_phone and not is_group:
+                    tags_to_apply.append("whatsapp-lid")
+
+                try:
+                    if tags_to_apply:
+                        await ghl.add_contact_tags(db, ghl_location, contact_id, tags_to_apply)
+                    await ghl.send_inbound_message(db, ghl_location, contact_id=contact_id, message=text)
+                except GHLAPIError as inner_exc:
+                    if used_cached_map and ("Contact not found" in str(inner_exc) or "404" in str(inner_exc)):
+                        contact_id = await ghl.upsert_contact(db, ghl_location, phone=phone, name=push_name)
+                        if tags_to_apply:
+                            await ghl.add_contact_tags(db, ghl_location, contact_id, tags_to_apply)
+                        await ghl.send_inbound_message(db, ghl_location, contact_id=contact_id, message=text)
+                    else:
+                        raise
+
+                if is_lid_only and not is_group:
+                    _save_lid_mapping(db, instance_name, remote_jid.split("@")[0], remote_jid, contact_id)
+                processed += 1
+            except GHLAPIError as exc:
+                logger.error("Failed to forward inbound message to GHL for %s: %s", instance_name, exc)
+
+        return {"status": "ok", "event": event, "processed": processed}
+
+    return {"status": "ignored", "event": event}
+
+
+def _save_lid_mapping(
+    db: Session,
+    instance_name: str,
+    lid_digits: str,
+    lid_jid: str,
+    ghl_contact_id: Optional[str] = None,
+) -> None:
+    existing = (
+        db.query(LidMapping)
+        .filter(LidMapping.instance_name == instance_name, LidMapping.lid_digits == lid_digits)
+        .first()
+    )
+    if existing:
+        existing.lid_jid = lid_jid
+        if ghl_contact_id:
+            existing.ghl_contact_id = ghl_contact_id
+    else:
+        db.add(
+            LidMapping(
+                instance_name=instance_name,
+                lid_digits=lid_digits,
+                lid_jid=lid_jid,
+                ghl_contact_id=ghl_contact_id,
+            )
+        )
+    db.commit()
+
+
+def _resolve_lid_recipient(
+    db: Session,
+    instance_name: str,
+    phone: str,
+    contact_id: Optional[str] = None,
+) -> str:
+    digits = normalize_phone_for_whatsapp(phone)
+    mapping = (
+        db.query(LidMapping)
+        .filter(LidMapping.instance_name == instance_name, LidMapping.lid_digits == digits)
+        .first()
+    )
+    if not mapping and contact_id:
+        mapping = (
+            db.query(LidMapping)
+            .filter(LidMapping.instance_name == instance_name, LidMapping.ghl_contact_id == contact_id)
+            .first()
+        )
+    return mapping.lid_jid if mapping else phone
+
+
+def _extract_sender_info(key: dict[str, Any], msg: dict[str, Any]) -> tuple[str, bool]:
+    remote_jid = str(key.get("remoteJid") or "")
+    candidates: list[str] = []
+
+    if remote_jid.endswith("@lid"):
+        for val in (
+            key.get("remoteJidAlt"),
+            key.get("participantAlt"),
+            key.get("senderPn"),
+            msg.get("senderPn"),
+            key.get("participant"),
+        ):
+            if val:
+                candidates.append(str(val))
+    candidates.append(remote_jid)
+
+    for candidate in candidates:
+        if candidate.endswith("@lid"):
+            continue
+        raw = candidate.split("@")[0].split(":")[0]
+        digits = "".join(ch for ch in raw if ch.isdigit())
+        if digits:
+            return digits, False
+
+    raw = remote_jid.split("@")[0].split(":")[0]
+    digits = "".join(ch for ch in raw if ch.isdigit())
+    return digits, bool(digits and remote_jid.endswith("@lid"))
+
+
+def _extract_message_text(message_obj: dict[str, Any]) -> str:
+    if not message_obj:
+        return ""
+    if isinstance(message_obj.get("conversation"), str):
+        return message_obj["conversation"]
+    extended = message_obj.get("extendedTextMessage")
+    if isinstance(extended, dict) and extended.get("text"):
+        return str(extended["text"])
+    for media_key, label in (
+        ("imageMessage", "[Image]"),
+        ("videoMessage", "[Video]"),
+        ("documentMessage", "[Document]"),
+        ("audioMessage", "[Audio]"),
+    ):
+        media = message_obj.get(media_key)
+        if isinstance(media, dict):
+            caption = media.get("caption")
+            return f"{label} {caption}".strip() if caption else label
+    return ""

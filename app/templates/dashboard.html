@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GHL WhatsApp Server — Admin</title>
+  <style>
+    :root {
+      --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #283548;
+      --text: #f8fafc; --muted: #94a3b8; --primary: #22c55e; --blue: #3b82f6; --danger: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); min-height: 100vh; }
+    header {
+      background: var(--surface); border-bottom: 1px solid var(--border); padding: 14px 24px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; position: sticky; top: 0; z-index: 20;
+    }
+    header h1 { margin: 0; font-size: 17px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 8px var(--primary); }
+    .container { max-width: 1080px; margin: 0 auto; padding: 24px; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 22px; }
+    .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+    .stat-label { font-size: 12px; color: var(--muted); text-transform: uppercase; }
+    .stat-val { font-size: 26px; font-weight: 700; margin-top: 4px; }
+    .tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--border); margin-bottom: 20px; padding-bottom: 10px; }
+    .tab-btn { padding: 8px 16px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer; }
+    .tab-btn.active { background: var(--surface-2); color: var(--text); border-color: var(--border); }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 18px; }
+    .card h2 { margin: 0 0 10px; font-size: 16px; }
+    .muted { color: var(--muted); font-size: 13px; }
+    input { width: 100%; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 13px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; font-weight: 600; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; padding: 8px 14px; border-radius: 8px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; color: var(--text); background: var(--surface-2); }
+    .btn-primary { background: var(--primary); color: #052e16; }
+    .btn-blue { background: var(--blue); color: #fff; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .between { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .badge { padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+    .badge.open { background: rgba(34,197,94,.16); color: #4ade80; }
+    .badge.connecting { background: rgba(234,179,8,.16); color: #facc15; }
+    .badge.close { background: rgba(239,68,68,.16); color: #f87171; }
+    .instance-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); margin-top: 8px; flex-wrap: wrap; }
+    #login-box { max-width: 400px; margin: 80px auto; }
+    #toast { position: fixed; bottom: 20px; right: 20px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text); padding: 10px 16px; border-radius: 8px; font-size: 13px; display: none; z-index: 60; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1><span class="dot"></span> GHL WhatsApp Server</h1>
+    <div class="row" id="header-actions" style="display:none;">
+      <button class="btn btn-sm" onclick="refreshAll()">Refresh</button>
+      <a class="btn btn-blue btn-sm" href="/auth/install" target="_blank">+ Connect Sub-account</a>
+      <button class="btn btn-danger btn-sm" onclick="logoutAdmin()">Lock</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div id="login-box" class="card">
+      <h2>Admin Unlock</h2>
+      <p class="muted">Enter your <code>ADMIN_API_KEY</code> to manage GoHighLevel Sub-accounts &amp; plans.</p>
+      <label>Admin API Key</label>
+      <input type="password" id="admin-key-input" placeholder="Enter ADMIN_API_KEY..." onkeydown="if(event.key==='Enter') loginAdmin()" />
+      <div style="margin-top:14px;">
+        <button class="btn btn-primary" style="width:100%;" onclick="loginAdmin()">Unlock Dashboard</button>
+      </div>
+      <p id="login-error" class="muted" style="color:#f87171;margin-top:10px;"></p>
+    </div>
+
+    <div id="dashboard" style="display:none;">
+      <div class="stats">
+        <div class="stat-card"><div class="stat-label">GHL Sub-accounts</div><div class="stat-val" id="stat-ghl">0</div></div>
+        <div class="stat-card"><div class="stat-label">Online Numbers</div><div class="stat-val" id="stat-online" style="color:#4ade80;">0</div></div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab-btn active" onclick="switchTab('ghl', this)">Sub-accounts</button>
+        <button class="tab-btn" onclick="switchTab('errors', this)">Errors <span id="err-count" class="badge close" style="display:none;margin-left:4px;">0</span></button>
+      </div>
+
+      <div id="tab-ghl" class="tab-pane active">
+        <div class="card">
+          <div class="between" style="margin-bottom:8px;">
+            <div><h2 style="margin:0;">GoHighLevel Sub-accounts</h2><p class="muted" style="margin:4px 0 0;">Manage plans, max WhatsApp numbers, renewals, and QR portals.</p></div>
+            <a class="btn btn-blue btn-sm" href="/auth/install" target="_blank">+ Install on Sub-account</a>
+          </div>
+          <div id="ghl-list"><p class="muted">Loading...</p></div>
+        </div>
+      </div>
+
+      <div id="tab-errors" class="tab-pane">
+        <div class="card">
+          <div class="between" style="margin-bottom:12px;">
+            <div><h2 style="margin:0;">Recent Server Errors (In-Memory)</h2><p class="muted" style="margin:4px 0 0;">Last 50 errors stored in RAM only.</p></div>
+            <div class="row"><button class="btn btn-sm" onclick="loadErrors()">Refresh</button><button class="btn btn-danger btn-sm" onclick="clearErrors()">Clear</button></div>
+          </div>
+          <div id="errors-list"><p class="muted">Loading...</p></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="toast"></div>
+
+  <script>
+    let ADMIN_KEY = localStorage.getItem("ghl_wa_admin_key") || "";
+    let OVERVIEW = null;
+
+    function toast(msg) {
+      const el = document.getElementById("toast"); el.textContent = msg; el.style.display = "block";
+      setTimeout(() => { el.style.display = "none"; }, 2500);
+    }
+    function switchTab(name, btn) {
+      document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.getElementById(`tab-${name}`).classList.add("active");
+      btn.classList.add("active");
+    }
+    async function api(path, opts = {}) {
+      const headers = { ...(opts.headers || {}), "X-Admin-Key": ADMIN_KEY };
+      if (opts.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+      const res = await fetch(path, { ...opts, headers });
+      if (res.status === 403 || res.status === 401) throw new Error("UNAUTHORIZED");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      return data;
+    }
+    async function loginAdmin() {
+      const val = document.getElementById("admin-key-input").value.trim();
+      if (!val) return;
+      ADMIN_KEY = val;
+      try {
+        await refreshAll();
+        localStorage.setItem("ghl_wa_admin_key", ADMIN_KEY);
+        document.getElementById("login-box").style.display = "none";
+        document.getElementById("dashboard").style.display = "block";
+        document.getElementById("header-actions").style.display = "flex";
+      } catch {
+        ADMIN_KEY = "";
+        document.getElementById("login-error").textContent = "Invalid Admin API Key.";
+      }
+    }
+    function logoutAdmin() { localStorage.removeItem("ghl_wa_admin_key"); location.reload(); }
+    async function refreshAll() {
+      OVERVIEW = await api("/v1/admin/overview");
+      document.getElementById("stat-ghl").textContent = OVERVIEW.stats.ghl_locations_count;
+      document.getElementById("stat-online").textContent = OVERVIEW.stats.connected_numbers;
+      renderGHL();
+      await loadErrors();
+    }
+    function renderGHL() {
+      const box = document.getElementById("ghl-list");
+      if (!OVERVIEW.ghl_locations.length) { box.innerHTML = `<p class="muted">No GoHighLevel sub-accounts installed yet.</p>`; return; }
+      box.innerHTML = OVERVIEW.ghl_locations.map(g => {
+        const expTxt = g.subscription_expires_at ? new Date(g.subscription_expires_at).toLocaleDateString() : "No expiry";
+        return `
+        <div class="instance-row">
+          <div>
+            <strong>${esc(g.location_id)}</strong>
+            <span class="badge ${esc(g.status)}">${esc(g.status)}</span>
+            <span class="badge ${g.is_active ? 'open' : 'close'}">${g.is_active ? 'Active' : 'Paused'}</span>
+            <span class="muted">Plan: <strong>${esc(g.plan_name || 'Standard')}</strong></span>
+            <span class="muted">· Max #: <strong>${g.max_numbers || 1}</strong></span>
+            <span class="muted">· Renews: <strong>${esc(expTxt)}</strong></span>
+          </div>
+          <div class="row">
+            <button class="btn btn-sm" onclick="editGhlSub('${esc(g.location_id)}', '${esc(g.plan_name || 'Standard')}')">Plan / +Days</button>
+            <button class="btn btn-sm" onclick="setGhlMax('${esc(g.location_id)}', ${g.max_numbers || 1})">Set Max #</button>
+            <button class="btn btn-sm ${g.is_active ? 'btn-danger' : 'btn-primary'}" onclick="toggleGhlActive('${esc(g.location_id)}', ${!g.is_active})">${g.is_active ? 'Pause' : 'Activate'}</button>
+            <button class="btn btn-sm" onclick="syncWebhook('${esc(g.instance_name)}')">Sync Webhook</button>
+            <a class="btn btn-blue btn-sm" href="/connect?locationId=${encodeURIComponent(g.location_id)}" target="_blank">Open Portal</a>
+          </div>
+        </div>`;
+      }).join("");
+    }
+    async function editGhlSub(locationId, currentPlan) {
+      const plan_name = prompt("Plan name (e.g. Standard, Pro, Agency):", currentPlan);
+      if (plan_name === null) return;
+      const daysStr = prompt("Extend subscription days (e.g. 30 or 365, blank to skip):", "30");
+      if (daysStr === null) return;
+      const body = { plan_name: plan_name.trim() || "Standard" };
+      const days = parseInt(daysStr.trim(), 10);
+      if (days && days > 0) body.extend_days = days;
+      await api(`/v1/admin/ghl/${encodeURIComponent(locationId)}`, { method: "PATCH", body: JSON.stringify(body) });
+      toast("Subscription updated"); await refreshAll();
+    }
+    async function setGhlMax(locationId, current) {
+      const val = prompt("Max WhatsApp numbers allowed:", String(current));
+      if (!val) return;
+      const max_numbers = parseInt(val, 10);
+      if (!max_numbers || max_numbers < 1) return alert("Enter a valid number >= 1");
+      await api(`/v1/admin/ghl/${encodeURIComponent(locationId)}`, { method: "PATCH", body: JSON.stringify({ max_numbers }) });
+      toast("Updated max numbers"); await refreshAll();
+    }
+    async function toggleGhlActive(locationId, is_active) {
+      await api(`/v1/admin/ghl/${encodeURIComponent(locationId)}`, { method: "PATCH", body: JSON.stringify({ is_active }) });
+      toast(is_active ? "Activated" : "Paused"); await refreshAll();
+    }
+    async function syncWebhook(instanceName) {
+      await api(`/v1/admin/instances/${encodeURIComponent(instanceName)}/sync-webhook`, { method: "POST" });
+      toast("Webhook synced!");
+    }
+    async function loadErrors() {
+      const data = await api("/v1/admin/errors");
+      const list = data.errors || [];
+      const badge = document.getElementById("err-count");
+      badge.textContent = list.length; badge.style.display = list.length ? "inline-block" : "none";
+      const box = document.getElementById("errors-list");
+      box.innerHTML = list.length ? list.map(e => `
+        <div class="instance-row"><div style="flex:1;">
+          <span class="badge close">${esc(e.source)}</span>
+          ${e.status_code ? `<span class="badge connecting">${e.status_code}</span>` : ""}
+          <strong>${esc(e.instance_name)}</strong>
+          <span class="muted" style="margin-left:8px;">${new Date(e.timestamp).toLocaleString()}</span>
+          <div style="margin-top:6px;font-size:12px;color:#fca5a5;word-break:break-word;">${esc(e.error_message)}</div>
+        </div></div>`).join("") : `<p class="muted">No errors recorded.</p>`;
+    }
+    async function clearErrors() { await api("/v1/admin/errors", { method: "DELETE" }); toast("Cleared"); await loadErrors(); }
+    function esc(s) { return String(s).replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m])); }
+    if (ADMIN_KEY) { document.getElementById("admin-key-input").value = ADMIN_KEY; loginAdmin(); }
+  </script>
+</body>
+</html>

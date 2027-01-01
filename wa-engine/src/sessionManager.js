@@ -1,0 +1,401 @@
+import makeWASocket, {
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  jidNormalizedUser,
+} from "@whiskeysockets/baileys";
+import QRCode from "qrcode";
+import {
+  deleteInstanceAuth,
+  deleteInstanceRecord,
+  getAllInstanceRecords,
+  saveInstanceRecord,
+  usePostgresAuthState,
+} from "./pgAuthState.js";
+
+function toWhatsAppJid(number) {
+  const raw = String(number || "").trim();
+  if (!raw) return "";
+  if (raw.includes("@")) return raw;
+  const digits = raw.replace(/\D/g, "");
+  return digits ? `${digits}@s.whatsapp.net` : "";
+}
+
+function extractDigits(jid) {
+  if (!jid) return "";
+  return String(jid).split("@")[0].split(":")[0].replace(/\D/g, "");
+}
+
+export class SessionManager {
+  constructor(pool, logger) {
+    this.pool = pool;
+    this.logger = logger;
+    this.sessions = new Map();
+  }
+
+  async restoreAll() {
+    const records = await getAllInstanceRecords(this.pool);
+    for (const rec of records) {
+      this.logger.info({ instance: rec.instance_name }, "Restoring WhatsApp instance");
+      await this.ensureInstance(rec.instance_name, rec.webhook_url, rec.webhook_enabled);
+    }
+  }
+
+  async ensureInstance(instanceName, webhookUrl = null, webhookEnabled = true) {
+    let entry = this.sessions.get(instanceName);
+    if (!entry) {
+      entry = {
+        instanceName,
+        sock: null,
+        state: "close",
+        qrBase64: null,
+        qrRaw: null,
+        ownerJid: null,
+        webhookUrl,
+        webhookEnabled,
+        manualLogout: false,
+        reconnectTimer: null,
+        starting: false,
+      };
+      this.sessions.set(instanceName, entry);
+      await saveInstanceRecord(this.pool, instanceName, webhookUrl, webhookEnabled);
+    } else if (webhookUrl) {
+      entry.webhookUrl = webhookUrl;
+      entry.webhookEnabled = webhookEnabled;
+    }
+
+    if (!entry.sock && !entry.starting) {
+      await this._startSocket(entry);
+    }
+    return entry;
+  }
+
+  async _startSocket(entry) {
+    if (entry.starting) return;
+    entry.starting = true;
+    entry.manualLogout = false;
+
+    try {
+      if (entry.reconnectTimer) {
+        clearTimeout(entry.reconnectTimer);
+        entry.reconnectTimer = null;
+      }
+
+      const { state, saveCreds } = await usePostgresAuthState(this.pool, entry.instanceName);
+      const { version } = await fetchLatestBaileysVersion();
+
+      const sock = makeWASocket({
+        version,
+        auth: state,
+        logger: this.logger.child({ instance: entry.instanceName, level: "warn" }),
+        printQRInTerminal: false,
+        generateHighQualityLinkPreview: false,
+        syncFullHistory: false,
+        markOnlineOnConnect: false,
+      });
+
+      entry.sock = sock;
+      entry.state = "connecting";
+
+      sock.ev.on("creds.update", saveCreds);
+
+      sock.ev.on("connection.update", async (update) => {
+        const { connection, lastDisconnect, qr } = update;
+
+        if (qr) {
+          entry.qrRaw = qr;
+          try {
+            entry.qrBase64 = await QRCode.toDataURL(qr);
+          } catch (err) {
+            this.logger.error({ err, instance: entry.instanceName }, "Failed to render QR");
+          }
+          entry.state = "connecting";
+        }
+
+        if (connection === "open") {
+          entry.state = "open";
+          entry.qrRaw = null;
+          entry.qrBase64 = null;
+          entry.ownerJid = sock.user?.id ? jidNormalizedUser(sock.user.id) : null;
+          this.logger.info(
+            { instance: entry.instanceName, ownerJid: entry.ownerJid },
+            "WhatsApp connected"
+          );
+          await this._emitWebhook(entry, "CONNECTION_UPDATE", { state: "open" });
+        }
+
+        if (connection === "close") {
+          entry.state = "close";
+          entry.sock = null;
+          const statusCode = lastDisconnect?.error?.output?.statusCode;
+          const isLoggedOut = statusCode === DisconnectReason.loggedOut;
+
+          await this._emitWebhook(entry, "CONNECTION_UPDATE", { state: "close" });
+
+          if (entry.manualLogout || isLoggedOut) {
+            this.logger.info(
+              { instance: entry.instanceName, isLoggedOut },
+              "Session logged out; clearing auth state"
+            );
+            entry.qrBase64 = null;
+            entry.qrRaw = null;
+            entry.ownerJid = null;
+            await deleteInstanceAuth(this.pool, entry.instanceName);
+          } else {
+            this.logger.warn(
+              { instance: entry.instanceName, statusCode },
+              "Connection closed; scheduling reconnect"
+            );
+            entry.reconnectTimer = setTimeout(() => {
+              this._startSocket(entry).catch((err) =>
+                this.logger.error({ err, instance: entry.instanceName }, "Reconnect failed")
+              );
+            }, 3000);
+          }
+        }
+      });
+
+      sock.ev.on("messages.upsert", async ({ messages, type }) => {
+        if (type !== "notify" && type !== "append") return;
+        const enriched = [];
+
+        for (const msg of messages || []) {
+          if (!msg || !msg.key || msg.key.fromMe) continue;
+          const copy = await this._enrichLidMessage(sock, msg);
+          enriched.push(copy);
+        }
+
+        if (enriched.length > 0) {
+          await this._emitWebhook(entry, "MESSAGES_UPSERT", enriched);
+        }
+      });
+    } finally {
+      entry.starting = false;
+    }
+  }
+
+  async _enrichLidMessage(sock, msg) {
+    const key = { ...(msg.key || {}) };
+    const enriched = { ...msg, key };
+    const remoteJid = String(key.remoteJid || "");
+
+    const lidMapping = sock.signalRepository?.lidMapping;
+    if (lidMapping && remoteJid.endsWith("@lid") && !key.remoteJidAlt && !key.senderPn) {
+      try {
+        const pnJid = await lidMapping.getPNForLID(remoteJid);
+        if (pnJid) {
+          key.remoteJidAlt = pnJid;
+          enriched.senderPn = extractDigits(pnJid);
+        }
+      } catch (err) {
+        this.logger.debug({ err, remoteJid }, "getPNForLID failed");
+      }
+    }
+
+    const participant = String(key.participant || "");
+    if (lidMapping && participant.endsWith("@lid") && !key.participantAlt) {
+      try {
+        const pnJid = await lidMapping.getPNForLID(participant);
+        if (pnJid) {
+          key.participantAlt = pnJid;
+        }
+      } catch (err) {
+        this.logger.debug({ err, participant }, "getPNForLID for participant failed");
+      }
+    }
+
+    return enriched;
+  }
+
+  async _emitWebhook(entry, event, data) {
+    if (!entry.webhookEnabled || !entry.webhookUrl) return;
+    try {
+      const resp = await fetch(entry.webhookUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          event,
+          instance: entry.instanceName,
+          data,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!resp.ok) {
+        this.logger.warn(
+          { instance: entry.instanceName, event, status: resp.status },
+          "Webhook delivery returned non-2xx"
+        );
+      }
+    } catch (err) {
+      this.logger.error(
+        { err, instance: entry.instanceName, event },
+        "Webhook delivery failed"
+      );
+    }
+  }
+
+  async connectInstance(instanceName) {
+    const entry = await this.ensureInstance(instanceName);
+    if (entry.state === "open") {
+      return { instance: { instanceName, state: "open" } };
+    }
+
+    // Wait briefly up to 5s for QR code if socket just started
+    for (let i = 0; i < 20; i++) {
+      if (entry.qrBase64 || entry.state === "open") break;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+
+    if (entry.state === "open") {
+      return { instance: { instanceName, state: "open" } };
+    }
+
+    return {
+      base64: entry.qrBase64,
+      code: entry.qrRaw,
+      qrcode: { base64: entry.qrBase64, code: entry.qrRaw },
+    };
+  }
+
+  getConnectionState(instanceName) {
+    const entry = this.sessions.get(instanceName);
+    if (!entry) {
+      return null;
+    }
+    const phone = extractDigits(entry.ownerJid);
+    return {
+      instance: {
+        instanceName,
+        state: entry.state,
+        ownerJid: entry.ownerJid,
+        phone: phone || null,
+      },
+    };
+  }
+
+  async setWebhook(instanceName, webhookUrl, enabled = true) {
+    const entry = await this.ensureInstance(instanceName, webhookUrl, enabled);
+    entry.webhookUrl = webhookUrl;
+    entry.webhookEnabled = enabled;
+    await saveInstanceRecord(this.pool, instanceName, webhookUrl, enabled);
+    return {
+      webhook: {
+        instanceName,
+        url: webhookUrl,
+        enabled,
+      },
+    };
+  }
+
+  async logoutInstance(instanceName) {
+    const entry = this.sessions.get(instanceName);
+    if (!entry) return { status: "ok" };
+
+    entry.manualLogout = true;
+    if (entry.reconnectTimer) {
+      clearTimeout(entry.reconnectTimer);
+      entry.reconnectTimer = null;
+    }
+    if (entry.sock) {
+      try {
+        await entry.sock.logout();
+      } catch {
+        // Ignore if already closed
+      }
+      entry.sock = null;
+    }
+    entry.state = "close";
+    entry.qrBase64 = null;
+    entry.qrRaw = null;
+    entry.ownerJid = null;
+    await deleteInstanceAuth(this.pool, instanceName);
+    return { status: "ok" };
+  }
+
+  async deleteInstance(instanceName) {
+    await this.logoutInstance(instanceName);
+    this.sessions.delete(instanceName);
+    await deleteInstanceRecord(this.pool, instanceName);
+    return { status: "deleted" };
+  }
+
+  async _attachLidIfKnown(sock, jid, result) {
+    if (!result || !jid || jid.endsWith("@lid")) return result;
+    try {
+      const mappings = await sock.signalRepository?.lidMapping?.getLIDForPN(jid);
+      const lid = Array.isArray(mappings) && mappings[0]?.lid ? mappings[0].lid : null;
+      if (lid) {
+        return { ...result, lid };
+      }
+    } catch {
+      // Best-effort only
+    }
+    return result;
+  }
+
+  async sendText(instanceName, number, text) {
+    const entry = this.sessions.get(instanceName);
+    if (!entry || !entry.sock || entry.state !== "open") {
+      throw new Error(`Instance ${instanceName} is not connected`);
+    }
+    const jid = toWhatsAppJid(number);
+    if (!jid) {
+      throw new Error("Invalid recipient number");
+    }
+    const sent = await entry.sock.sendMessage(jid, { text: String(text || "") });
+    return await this._attachLidIfKnown(entry.sock, jid, sent || {});
+  }
+
+  async sendMedia(instanceName, number, mediaUrl, mediatype = "document", caption = "", fileName = null) {
+    const entry = this.sessions.get(instanceName);
+    if (!entry || !entry.sock || entry.state !== "open") {
+      throw new Error(`Instance ${instanceName} is not connected`);
+    }
+    const jid = toWhatsAppJid(number);
+    if (!jid) {
+      throw new Error("Invalid recipient number");
+    }
+
+    let payload;
+    if (mediatype === "image") {
+      payload = { image: { url: mediaUrl }, caption: caption || undefined };
+    } else if (mediatype === "video") {
+      payload = { video: { url: mediaUrl }, caption: caption || undefined };
+    } else if (mediatype === "audio") {
+      payload = { audio: { url: mediaUrl }, ptt: false };
+    } else {
+      payload = {
+        document: { url: mediaUrl },
+        fileName: fileName || "document",
+        caption: caption || undefined,
+      };
+    }
+
+    const sent = await entry.sock.sendMessage(jid, payload);
+    return await this._attachLidIfKnown(entry.sock, jid, sent || {});
+  }
+
+  async lookupWhatsappNumbers(instanceName, numbers) {
+    const entry = this.sessions.get(instanceName);
+    if (!entry || !entry.sock || entry.state !== "open") {
+      return [];
+    }
+    const results = [];
+    for (const num of numbers || []) {
+      const jid = toWhatsAppJid(num);
+      if (!jid) continue;
+      try {
+        const [waInfo] = await entry.sock.onWhatsApp(jid);
+        const mappings = await entry.sock.signalRepository?.lidMapping?.getLIDForPN(jid);
+        const lid = Array.isArray(mappings) && mappings[0]?.lid ? mappings[0].lid : undefined;
+        results.push({
+          exists: Boolean(waInfo?.exists),
+          jid: waInfo?.jid || jid,
+          lid: waInfo?.lid || lid,
+        });
+      } catch {
+        // Ignore single number failure
+      }
+    }
+    return results;
+  }
+}

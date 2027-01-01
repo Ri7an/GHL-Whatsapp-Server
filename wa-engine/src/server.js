@@ -156,7 +156,7 @@ app.post("/chat/whatsappNumbers/:instanceName", async (req, res) => {
 async function start() {
   await initSchema(pool);
   await sessions.restoreAll();
-  app.listen(PORT, "0.0.0.0", () => {
+  app.listen(PORT, () => {
     logger.info({ port: PORT, hasPostgres: Boolean(pool) }, "wa-engine listening");
   });
 }

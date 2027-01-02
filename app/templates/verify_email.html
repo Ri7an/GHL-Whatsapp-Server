@@ -33,6 +33,7 @@
 
   <script>
     const email = "{{ email }}";
+    const nextUrl = new URLSearchParams(location.search).get("next") || "";
     async function verifyOtp() {
       const msg = document.getElementById("msg");
       msg.style.color = "#f87171";
@@ -45,7 +46,7 @@
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.detail || "Verification failed");
-        location.href = data.redirect || "/app";
+        location.href = nextUrl.startsWith("/") ? nextUrl : (data.redirect || "/app");
       } catch (e) {
         msg.textContent = e.message;
       }

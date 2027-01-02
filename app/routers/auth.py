@@ -31,8 +31,13 @@ GHL_SCOPES = " ".join(
 
 
 @router.get("/install")
-async def install_app():
-    """Redirect the agency/location admin to GoHighLevel OAuth consent screen."""
+async def install_app(
+    cust_cookie: Optional[str] = Cookie(default=None, alias=CUSTOMER_COOKIE),
+):
+    """Redirect the agency/location admin to GoHighLevel OAuth consent screen (requires customer login)."""
+    if not get_customer_id_from_cookie(cust_cookie):
+        return RedirectResponse(url="/signup?next=/auth/install", status_code=302)
+
     settings = get_settings()
     if not settings.ghl_client_id:
         raise HTTPException(status_code=500, detail="GHL_CLIENT_ID is not configured.")

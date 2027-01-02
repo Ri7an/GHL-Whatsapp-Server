@@ -149,11 +149,21 @@ async def customer_portal_page(
     )
 
 
+def _link_location_if_needed(db: Session, customer_id: int, location_id: Optional[str]) -> None:
+    if not location_id:
+        return
+    loc = db.query(GHLLocation).filter(GHLLocation.location_id == location_id.strip()).first()
+    if loc and not loc.customer_id:
+        loc.customer_id = customer_id
+        db.commit()
+
+
 class SignupRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=120)
     email: str = Field(..., min_length=5, max_length=180)
     phone: str = Field(..., min_length=6, max_length=64)
     password: str = Field(..., min_length=6, max_length=128)
+    location_id: Optional[str] = None
 
 
 @router.post("/api/customer/signup")
@@ -202,6 +212,7 @@ async def customer_signup(body: SignupRequest, request: Request, response: Respo
             raise HTTPException(status_code=502, detail="Could not send verification code. Please check OTP channel settings.")
         return {"status": "otp_required", "email": clean_email}
 
+    _link_location_if_needed(db, customer.id, body.location_id)
     _set_customer_cookie(response, customer.id)
     return {"status": "verified", "redirect": "/app"}
 
@@ -238,6 +249,7 @@ async def _deliver_otp(ps, customer: CustomerUser, otp_code: str) -> bool:
 class VerifyOTPRequest(BaseModel):
     email: str
     otp_code: str
+    location_id: Optional[str] = None
 
 
 @router.post("/api/customer/verify-otp")
@@ -248,6 +260,7 @@ def verify_otp(body: VerifyOTPRequest, request: Request, response: Response, db:
     if not customer:
         raise HTTPException(status_code=404, detail="Account not found.")
     if customer.is_verified:
+        _link_location_if_needed(db, customer.id, body.location_id)
         _set_customer_cookie(response, customer.id)
         return {"status": "verified", "redirect": "/app"}
 
@@ -272,6 +285,7 @@ def verify_otp(body: VerifyOTPRequest, request: Request, response: Response, db:
     customer.otp_expires_at = None
     db.commit()
 
+    _link_location_if_needed(db, customer.id, body.location_id)
     _set_customer_cookie(response, customer.id)
     return {"status": "verified", "redirect": "/app"}
 
@@ -308,6 +322,7 @@ async def resend_otp(body: ResendOTPRequest, request: Request, db: Session = Dep
 class LoginRequest(BaseModel):
     email: str
     password: str
+    location_id: Optional[str] = None
 
 
 @router.post("/api/customer/login")
@@ -320,6 +335,7 @@ def customer_login(body: LoginRequest, request: Request, response: Response, db:
     if not customer.is_verified:
         return {"status": "otp_required", "email": clean_email}
 
+    _link_location_if_needed(db, customer.id, body.location_id)
     _set_customer_cookie(response, customer.id)
     return {"status": "ok", "redirect": "/app"}
 

@@ -1,6 +1,6 @@
 import logging
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database import get_db
 from app.models import GHLLocation, GHLNumber
+from app.routers.customer import CUSTOMER_COOKIE, get_customer_id_from_cookie
 from app.services.evolution import (
     EvolutionAPIError,
     EvolutionClient,
@@ -78,6 +79,7 @@ async def admin_dashboard_page(request: Request):
 async def connect_page(
     request: Request,
     locationId: str = Query(default=""),
+    cust_cookie: Optional[str] = Cookie(default=None, alias=CUSTOMER_COOKIE),
     db: Session = Depends(get_db),
 ):
     """
@@ -85,8 +87,16 @@ async def connect_page(
     as `https://your-domain/connect?locationId={{location.id}}`).
     """
     location = None
+    needs_account = False
     if locationId:
         location = db.query(GHLLocation).filter(GHLLocation.location_id == locationId).first()
+        if location and not location.customer_id:
+            cid = get_customer_id_from_cookie(cust_cookie)
+            if cid:
+                location.customer_id = cid
+                db.commit()
+            else:
+                needs_account = True
 
     return templates.TemplateResponse(
         request=request,
@@ -94,6 +104,7 @@ async def connect_page(
         context={
             "location_id": locationId,
             "is_installed": location is not None,
+            "needs_account": needs_account,
             "instance_name": location.instance_name if location else "",
         },
     )

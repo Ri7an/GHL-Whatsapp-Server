@@ -40,6 +40,7 @@
   <script src="/static/i18n.js"></script>
 
   <script>
+    const nextUrl = new URLSearchParams(location.search).get("next") || "";
     async function submitLogin() {
       const err = document.getElementById("err");
       err.textContent = "";
@@ -55,9 +56,10 @@
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.detail || "Login failed");
         if (data.status === "otp_required") {
-          location.href = `/verify-email?email=${encodeURIComponent(data.email)}`;
+          const nextParam = nextUrl.startsWith("/") ? `&next=${encodeURIComponent(nextUrl)}` : "";
+          location.href = `/verify-email?email=${encodeURIComponent(data.email)}${nextParam}`;
         } else {
-          location.href = data.redirect || "/app";
+          location.href = nextUrl.startsWith("/") ? nextUrl : (data.redirect || "/app");
         }
       } catch (e) {
         err.textContent = e.message;

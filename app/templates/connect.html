@@ -64,6 +64,121 @@
         <p style="margin-bottom:18px;">This GoHighLevel sub-account is not connected yet. Click below to authorize and start linking your WhatsApp numbers.</p>
         <a class="btn btn-primary" href="/auth/install">Connect GoHighLevel Account</a>
       </div>
+    {% elif needs_account %}
+      <div class="card" style="max-width:460px;margin:20px auto;">
+        <div class="between">
+          <h1 id="ob-title">Complete Account Setup</h1>
+          <button id="lang-btn" class="btn btn-secondary" onclick="toggleLang()">عربي</button>
+        </div>
+        <p>Please create or log in to your account to activate your 7-day free trial and manage your WhatsApp numbers.</p>
+
+        <div id="ob-tabs" style="display:flex;gap:8px;margin:14px 0;">
+          <button class="btn btn-primary" id="ob-tab-signup" onclick="setObMode('signup')">Create Account</button>
+          <button class="btn btn-secondary" id="ob-tab-login" onclick="setObMode('login')">Log In</button>
+        </div>
+
+        <div id="ob-signup-form">
+          <label data-i18n="auth.name">Full Name</label>
+          <input type="text" id="ob-name" placeholder="Ahmed Mohamed" />
+          <label data-i18n="auth.email">Email Address</label>
+          <input type="text" id="ob-email" placeholder="you@company.com" />
+          <label data-i18n="auth.phone">WhatsApp / Phone Number</label>
+          <input type="text" id="ob-phone" placeholder="+2010xxxxxxxx" />
+          <label data-i18n="auth.pass">Password</label>
+          <input type="password" id="ob-pass" style="width:100%;padding:8px 11px;border:1px solid #d1d5db;border-radius:8px;font-size:13px;" placeholder="••••••••" />
+          <button class="btn btn-primary" style="width:100%;margin-top:14px;" onclick="obSignup()">Create Account &amp; Continue</button>
+        </div>
+
+        <div id="ob-login-form" style="display:none;">
+          <label data-i18n="auth.email">Email Address</label>
+          <input type="text" id="ob-login-email" placeholder="you@company.com" />
+          <label data-i18n="auth.pass">Password</label>
+          <input type="password" id="ob-login-pass" style="width:100%;padding:8px 11px;border:1px solid #d1d5db;border-radius:8px;font-size:13px;" placeholder="••••••••" />
+          <button class="btn btn-primary" style="width:100%;margin-top:14px;" onclick="obLogin()">Log In &amp; Link Sub-account</button>
+        </div>
+
+        <div id="ob-otp-form" style="display:none;">
+          <p style="margin-bottom:10px;">Enter the 6-digit verification code sent to <strong id="ob-otp-email"></strong>:</p>
+          <input type="text" id="ob-otp-code" maxlength="6" placeholder="000000" style="text-align:center;font-size:20px;letter-spacing:4px;" />
+          <button class="btn btn-primary" style="width:100%;margin-top:12px;" onclick="obVerifyOtp()">Verify &amp; Activate</button>
+        </div>
+
+        <div id="ob-err" style="color:#dc2626;font-size:13px;margin-top:10px;"></div>
+      </div>
+      <script>
+        const obLocationId = "{{ location_id }}";
+        let obPendingEmail = "";
+        function setObMode(mode) {
+          document.getElementById("ob-signup-form").style.display = mode === "signup" ? "block" : "none";
+          document.getElementById("ob-login-form").style.display = mode === "login" ? "block" : "none";
+          document.getElementById("ob-tab-signup").className = mode === "signup" ? "btn btn-primary" : "btn btn-secondary";
+          document.getElementById("ob-tab-login").className = mode === "login" ? "btn btn-primary" : "btn btn-secondary";
+          document.getElementById("ob-err").textContent = "";
+        }
+        async function obSignup() {
+          const err = document.getElementById("ob-err"); err.textContent = "";
+          const res = await fetch("/api/customer/signup", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: document.getElementById("ob-name").value,
+              email: document.getElementById("ob-email").value,
+              phone: document.getElementById("ob-phone").value,
+              password: document.getElementById("ob-pass").value,
+              location_id: obLocationId,
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) { err.textContent = data.detail || "Signup failed"; return; }
+          if (data.status === "otp_required") {
+            obPendingEmail = data.email;
+            document.getElementById("ob-otp-email").textContent = obPendingEmail;
+            document.getElementById("ob-signup-form").style.display = "none";
+            document.getElementById("ob-tabs").style.display = "none";
+            document.getElementById("ob-otp-form").style.display = "block";
+          } else {
+            location.reload();
+          }
+        }
+        async function obLogin() {
+          const err = document.getElementById("ob-err"); err.textContent = "";
+          const res = await fetch("/api/customer/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              email: document.getElementById("ob-login-email").value,
+              password: document.getElementById("ob-login-pass").value,
+              location_id: obLocationId,
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) { err.textContent = data.detail || "Login failed"; return; }
+          if (data.status === "otp_required") {
+            obPendingEmail = data.email;
+            document.getElementById("ob-otp-email").textContent = obPendingEmail;
+            document.getElementById("ob-login-form").style.display = "none";
+            document.getElementById("ob-tabs").style.display = "none";
+            document.getElementById("ob-otp-form").style.display = "block";
+          } else {
+            location.reload();
+          }
+        }
+        async function obVerifyOtp() {
+          const err = document.getElementById("ob-err"); err.textContent = "";
+          const res = await fetch("/api/customer/verify-otp", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              email: obPendingEmail,
+              otp_code: document.getElementById("ob-otp-code").value,
+              location_id: obLocationId,
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) { err.textContent = data.detail || "Invalid code"; return; }
+          location.reload();
+        }
+      </script>
     {% else %}
       <div class="card">
         <div class="between">
@@ -128,7 +243,8 @@
   </div>
 
   <script src="/static/i18n.js"></script>
-  {% if is_installed %}
+  <script src="/static/i18n.js"></script>
+  {% if is_installed and not needs_account %}
   <script>
     const locationId = "{{ location_id }}";
     let portalData = null;

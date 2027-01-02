@@ -40,6 +40,10 @@ def _run_safe_migrations() -> None:
             conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN IF NOT EXISTS plan_name VARCHAR(64) NOT NULL DEFAULT 'Standard'"))
             conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN IF NOT EXISTS billing_cycle VARCHAR(32) NOT NULL DEFAULT 'monthly'"))
             conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN IF NOT EXISTS subscription_expires_at TIMESTAMPTZ"))
+            conn.execute(text("ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS kashier_enabled BOOLEAN NOT NULL DEFAULT FALSE"))
+            conn.execute(text("ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS kashier_merchant_id VARCHAR(128) NOT NULL DEFAULT ''"))
+            conn.execute(text("ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS kashier_api_key VARCHAR(256) NOT NULL DEFAULT ''"))
+            conn.execute(text("ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS kashier_mode VARCHAR(16) NOT NULL DEFAULT 'test'"))
 
 
 settings = get_settings()

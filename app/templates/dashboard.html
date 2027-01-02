@@ -80,7 +80,7 @@
 
       <div class="tabs">
         <button class="tab-btn active" onclick="switchTab('ghl', this)">Sub-accounts</button>
-        <button class="tab-btn" onclick="switchTab('paymob', this)">Paymob &amp; Plans</button>
+        <button class="tab-btn" onclick="switchTab('paymob', this)">Payments &amp; Plans</button>
         <button class="tab-btn" onclick="switchTab('errors', this)">Errors <span id="err-count" class="badge close" style="display:none;margin-left:4px;">0</span></button>
       </div>
 
@@ -125,6 +125,33 @@
             <div>
               <label>HMAC Secret</label>
               <input type="password" id="pm-hmac-secret" placeholder="Paymob HMAC Secret" />
+            </div>
+          </div>
+
+          <h2 style="margin-top:24px;">Kashier Payment Gateway</h2>
+          <p class="muted">Configure your Kashier credentials here (stored securely in PostgreSQL).</p>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:10px;">
+            <div>
+              <label>Kashier Status</label>
+              <select id="ks-enabled" style="width:100%;padding:9px 12px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;">
+                <option value="false">Disabled</option>
+                <option value="true">Enabled</option>
+              </select>
+            </div>
+            <div>
+              <label>Mode</label>
+              <select id="ks-mode" style="width:100%;padding:9px 12px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;">
+                <option value="test">Test</option>
+                <option value="live">Live</option>
+              </select>
+            </div>
+            <div>
+              <label>Kashier Merchant ID</label>
+              <input type="text" id="ks-merchant-id" placeholder="MID-xxxx-xxx" />
+            </div>
+            <div>
+              <label>Kashier API Key (Payment Key)</label>
+              <input type="password" id="ks-api-key" placeholder="Kashier API Key" />
             </div>
           </div>
 
@@ -232,9 +259,13 @@
       document.getElementById("pm-iframe-id").value = s.paymob_iframe_id || "";
       document.getElementById("pm-hmac-secret").value = s.paymob_hmac_secret || "";
       document.getElementById("pm-trial-days").value = s.trial_days || 7;
-      document.getElementById("pm-starter-price").value = s.starter_price || 500;
-      document.getElementById("pm-growth-price").value = s.growth_price || 1000;
-      document.getElementById("pm-agency-price").value = s.agency_price || 2000;
+      document.getElementById("pm-starter-price").value = s.starter_price || 1000;
+      document.getElementById("pm-growth-price").value = s.growth_price || 2000;
+      document.getElementById("pm-agency-price").value = s.agency_price || 3000;
+      document.getElementById("ks-enabled").value = s.kashier_enabled ? "true" : "false";
+      document.getElementById("ks-mode").value = s.kashier_mode || "test";
+      document.getElementById("ks-merchant-id").value = s.kashier_merchant_id || "";
+      document.getElementById("ks-api-key").value = s.kashier_api_key || "";
       document.getElementById("pm-webhook-url").textContent = `${location.origin}/webhooks/paymob`;
       document.getElementById("pm-return-url").textContent = `${location.origin}/billing/paymob/return`;
     }
@@ -246,10 +277,14 @@
         paymob_integration_id: document.getElementById("pm-integration-id").value.trim(),
         paymob_iframe_id: document.getElementById("pm-iframe-id").value.trim(),
         paymob_hmac_secret: document.getElementById("pm-hmac-secret").value.trim(),
+        kashier_enabled: document.getElementById("ks-enabled").value === "true",
+        kashier_mode: document.getElementById("ks-mode").value,
+        kashier_merchant_id: document.getElementById("ks-merchant-id").value.trim(),
+        kashier_api_key: document.getElementById("ks-api-key").value.trim(),
         trial_days: parseInt(document.getElementById("pm-trial-days").value, 10) || 7,
-        starter_price: parseInt(document.getElementById("pm-starter-price").value, 10) || 500,
-        growth_price: parseInt(document.getElementById("pm-growth-price").value, 10) || 1000,
-        agency_price: parseInt(document.getElementById("pm-agency-price").value, 10) || 2000,
+        starter_price: parseInt(document.getElementById("pm-starter-price").value, 10) || 1000,
+        growth_price: parseInt(document.getElementById("pm-growth-price").value, 10) || 2000,
+        agency_price: parseInt(document.getElementById("pm-agency-price").value, 10) || 3000,
       };
       await api("/v1/admin/settings", { method: "PUT", body: JSON.stringify(body) });
       toast("Paymob & plan settings saved!");

@@ -93,9 +93,14 @@ class PlatformSettings(Base):
     paymob_hmac_secret = Column(String(256), default="", nullable=False)
     paymob_currency = Column(String(16), default="EGP", nullable=False)
 
+    kashier_enabled = Column(Boolean, default=False, nullable=False)
+    kashier_merchant_id = Column(String(128), default="", nullable=False)
+    kashier_api_key = Column(String(256), default="", nullable=False)
+    kashier_mode = Column(String(16), default="test", nullable=False)
+
     trial_days = Column(Integer, default=7, nullable=False)
-    starter_price = Column(Integer, default=500, nullable=False)
-    growth_price = Column(Integer, default=1000, nullable=False)
-    agency_price = Column(Integer, default=2000, nullable=False)
+    starter_price = Column(Integer, default=1000, nullable=False)
+    growth_price = Column(Integer, default=2000, nullable=False)
+    agency_price = Column(Integer, default=3000, nullable=False)
 
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)

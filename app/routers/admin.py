@@ -189,10 +189,14 @@ class PlatformSettingsRequest(BaseModel):
     paymob_iframe_id: str = ""
     paymob_hmac_secret: str = ""
     paymob_currency: str = "EGP"
+    kashier_enabled: bool = False
+    kashier_merchant_id: str = ""
+    kashier_api_key: str = ""
+    kashier_mode: str = "test"
     trial_days: int = Field(default=7, ge=1, le=90)
-    starter_price: int = Field(default=500, ge=1)
-    growth_price: int = Field(default=1000, ge=1)
-    agency_price: int = Field(default=2000, ge=1)
+    starter_price: int = Field(default=1000, ge=1)
+    growth_price: int = Field(default=2000, ge=1)
+    agency_price: int = Field(default=3000, ge=1)
 
 
 @router.get("/settings", dependencies=[Depends(require_admin)])
@@ -205,6 +209,10 @@ def get_platform_settings(db: Session = Depends(get_db)):
         "paymob_iframe_id": ps.paymob_iframe_id,
         "paymob_hmac_secret": ps.paymob_hmac_secret,
         "paymob_currency": ps.paymob_currency,
+        "kashier_enabled": ps.kashier_enabled,
+        "kashier_merchant_id": ps.kashier_merchant_id,
+        "kashier_api_key": ps.kashier_api_key,
+        "kashier_mode": ps.kashier_mode,
         "trial_days": ps.trial_days,
         "starter_price": ps.starter_price,
         "growth_price": ps.growth_price,
@@ -221,6 +229,10 @@ def update_platform_settings(body: PlatformSettingsRequest, db: Session = Depend
     ps.paymob_iframe_id = body.paymob_iframe_id.strip()
     ps.paymob_hmac_secret = body.paymob_hmac_secret.strip()
     ps.paymob_currency = (body.paymob_currency.strip() or "EGP").upper()
+    ps.kashier_enabled = body.kashier_enabled
+    ps.kashier_merchant_id = body.kashier_merchant_id.strip()
+    ps.kashier_api_key = body.kashier_api_key.strip()
+    ps.kashier_mode = body.kashier_mode.strip().lower() if body.kashier_mode.strip().lower() in ("test", "live") else "test"
     ps.trial_days = body.trial_days
     ps.starter_price = body.starter_price
     ps.growth_price = body.growth_price

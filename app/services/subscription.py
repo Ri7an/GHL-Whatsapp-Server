@@ -38,7 +38,13 @@ def get_plans_catalog(ps: PlatformSettings) -> list[dict]:
             "currency": currency,
             "max_numbers": 1,
             "days": 30,
-            "features": ["1 WhatsApp Number", "Unlimited Messages", "GHL Conversations & Workflows"],
+            "features": [
+                "1 WhatsApp Number (Instant QR)",
+                "No Templates or Meta Approval Needed",
+                "Unlimited Two-Way Messaging",
+                "Auto-Apply Contact Tags",
+                "GHL Conversations & Workflows Sync",
+            ],
         },
         {
             "key": "growth",
@@ -47,7 +53,13 @@ def get_plans_catalog(ps: PlatformSettings) -> list[dict]:
             "currency": currency,
             "max_numbers": 3,
             "days": 30,
-            "features": ["3 WhatsApp Numbers", "Per-Number Auto Tags", "Multi-Number Reply Routing"],
+            "features": [
+                "Up to 3 WhatsApp Numbers",
+                "No Templates or Meta Approval Needed",
+                "WhatsApp Group Messaging Sync",
+                "Smart Multi-Number Reply Routing",
+                "Per-Number Custom Auto-Tags",
+            ],
         },
         {
             "key": "agency",
@@ -56,6 +68,12 @@ def get_plans_catalog(ps: PlatformSettings) -> list[dict]:
             "currency": currency,
             "max_numbers": 10,
             "days": 30,
-            "features": ["10 WhatsApp Numbers", "Group Messaging Support", "Priority Support"],
+            "features": [
+                "Up to 10 WhatsApp Numbers",
+                "Everything in Growth + Groups",
+                "Custom Sender Selection in Workflows",
+                "No Templates or Meta Approval Needed",
+                "Priority Support & High Volume",
+            ],
         },
     ]

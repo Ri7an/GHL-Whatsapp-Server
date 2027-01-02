@@ -4,12 +4,14 @@ import hmac
 import logging
 import time
 from typing import Any
+from urllib.parse import quote, urlencode
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 import httpx
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.database import get_db
 from app.models import GHLLocation
 from app.services.error_log import record_error
@@ -31,6 +33,7 @@ def list_billing_plans(db: Session = Depends(get_db)):
     ps = get_or_create_platform_settings(db)
     return {
         "paymob_enabled": bool(ps.paymob_enabled and ps.paymob_api_key and ps.paymob_integration_id and ps.paymob_iframe_id),
+        "kashier_enabled": bool(ps.kashier_enabled and ps.kashier_merchant_id and ps.kashier_api_key),
         "trial_days": ps.trial_days,
         "currency": ps.paymob_currency,
         "plans": get_plans_catalog(ps),
@@ -227,6 +230,140 @@ async def paymob_return_page(
         else "The payment was cancelled or declined. Please try again."
     )
     color = "#16a34a" if is_ok else "#dc2626"
+    return HTMLResponse(
+        f"""
+        <!DOCTYPE html>
+        <html><head><meta charset="UTF-8"><title>{title}</title>
+        <style>body{{font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f4f6f9;}}
+        .box{{background:#fff;padding:32px;border-radius:14px;max-width:420px;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,.08);}}
+        a{{display:inline-block;margin-top:16px;padding:10px 18px;border-radius:8px;background:{color};color:#fff;text-decoration:none;font-weight:600;}}</style>
+        </head><body><div class="box"><h2 style="color:{color};">{title}</h2><p>{msg}</p>
+        <a href="{back_url}">Back to Dashboard</a></div></body></html>
+        """
+    )
+
+
+def _apply_paid_plan(db: Session, location_id: str, plan_key: str, ps) -> dict[str, Any]:
+    location = db.query(GHLLocation).filter(GHLLocation.location_id == location_id).first()
+    if not location:
+        return {"status": "ignored", "reason": "location not found"}
+
+    plans = {p["key"]: p for p in get_plans_catalog(ps)}
+    plan = plans.get(plan_key)
+    if not plan:
+        return {"status": "ignored", "reason": "unknown plan"}
+
+    now = datetime.now(timezone.utc)
+    base = location.subscription_expires_at
+    if base and base.tzinfo is None:
+        base = base.replace(tzinfo=timezone.utc)
+    start = base if (base and base > now) else now
+
+    location.is_active = True
+    location.plan_name = plan["name"]
+    location.billing_cycle = "monthly"
+    location.max_numbers = plan["max_numbers"]
+    location.subscription_expires_at = start + timedelta(days=plan["days"])
+    db.commit()
+    return {"status": "activated", "location_id": location_id, "plan": plan["name"]}
+
+
+@router.post("/api/billing/kashier/checkout")
+async def create_kashier_checkout(body: CheckoutRequest, db: Session = Depends(get_db)):
+    ps = get_or_create_platform_settings(db)
+    if not ps.kashier_enabled or not ps.kashier_merchant_id or not ps.kashier_api_key:
+        raise HTTPException(status_code=400, detail="Kashier payment gateway is not configured yet.")
+
+    location = db.query(GHLLocation).filter(GHLLocation.location_id == body.location_id).first()
+    if not location:
+        raise HTTPException(status_code=404, detail="GHL Location not found.")
+
+    plans = {p["key"]: p for p in get_plans_catalog(ps)}
+    plan = plans.get(body.plan_key)
+    if not plan:
+        raise HTTPException(status_code=400, detail="Invalid plan selected.")
+
+    amount = str(int(plan["price"]))
+    currency = plan["currency"]
+    order_id = f"{location.location_id}-{plan['key']}-{int(time.time())}"
+    mid = ps.kashier_merchant_id.strip()
+    path = f"/?payment={mid}.{order_id}.{amount}.{currency}"
+    order_hash = hmac.new(
+        ps.kashier_api_key.strip().encode("utf-8"),
+        path.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+    base_url = get_settings().normalized_base_url
+    redirect_url = f"{base_url}/billing/kashier/return?locationId={quote(location.location_id)}"
+    webhook_url = f"{base_url}/webhooks/kashier"
+
+    params = urlencode(
+        {
+            "merchantId": mid,
+            "orderId": order_id,
+            "amount": amount,
+            "currency": currency,
+            "hash": order_hash,
+            "mode": (ps.kashier_mode or "test").strip(),
+            "merchantRedirect": redirect_url,
+            "serverWebhook": webhook_url,
+            "display": "en",
+        }
+    )
+    return {"checkout_url": f"https://checkout.kashier.io/?{params}", "order_id": order_id}
+
+
+def _verify_kashier_signature(data: dict[str, Any], signature: str, api_key: str) -> bool:
+    if not api_key or not signature:
+        return False
+    sig_keys = data.get("signatureKeys") or []
+    if not isinstance(sig_keys, list) or not sig_keys:
+        return False
+    query_str = "&".join(f"{k}={data.get(k, '')}" for k in sorted(sig_keys))
+    computed = hmac.new(api_key.encode("utf-8"), query_str.encode("utf-8"), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(computed, signature)
+
+
+@router.post("/webhooks/kashier")
+async def kashier_webhook(request: Request, db: Session = Depends(get_db)):
+    payload: dict[str, Any] = await request.json()
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+    ps = get_or_create_platform_settings(db)
+
+    sig = request.headers.get("x-kashier-signature") or ""
+    if ps.kashier_api_key and not _verify_kashier_signature(data, sig, ps.kashier_api_key.strip()):
+        raise HTTPException(status_code=403, detail="Invalid Kashier signature.")
+
+    status = str(data.get("status") or data.get("paymentStatus") or "").upper()
+    if status != "SUCCESS":
+        return {"status": "ignored", "reason": f"payment status {status}"}
+
+    merchant_order_id = str(data.get("merchantOrderId") or "")
+    parts = merchant_order_id.rsplit("-", 2)
+    if len(parts) < 3:
+        return {"status": "ignored", "reason": "invalid merchantOrderId"}
+
+    location_id, plan_key = parts[0], parts[1]
+    res = _apply_paid_plan(db, location_id, plan_key, ps)
+    logger.info("Kashier payment processed for %s -> %s", location_id, res)
+    return res
+
+
+@router.get("/billing/kashier/return", response_class=HTMLResponse)
+async def kashier_return_page(
+    locationId: str = Query(default=""),
+    paymentStatus: str = Query(default=""),
+):
+    is_ok = paymentStatus.upper() == "SUCCESS"
+    back_url = f"/connect?locationId={locationId}" if locationId else "/"
+    title = "Payment Successful" if is_ok else "Payment Status"
+    msg = (
+        "Your WhatsApp subscription has been activated via Kashier!"
+        if is_ok
+        else "Please return to your dashboard to verify your subscription status."
+    )
+    color = "#16a34a" if is_ok else "#2563eb"
     return HTMLResponse(
         f"""
         <!DOCTYPE html>

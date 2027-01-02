@@ -38,6 +38,29 @@ export class SessionManager {
     this.logger = logger;
     this.sessions = new Map();
     this.mediaCache = new Map();
+    this.sentMsgIds = new Map();
+  }
+
+  _rememberSentMsg(sent) {
+    const id = sent?.key?.id;
+    if (!id) return;
+    const now = Date.now();
+    for (const [k, exp] of this.sentMsgIds.entries()) {
+      if (exp <= now) this.sentMsgIds.delete(k);
+    }
+    this.sentMsgIds.set(id, now + 120000);
+  }
+
+  _isRecentlySentByUs(id) {
+    if (!id) return false;
+    const exp = this.sentMsgIds.get(id);
+    if (!exp) return false;
+    if (exp <= Date.now()) {
+      this.sentMsgIds.delete(id);
+      return false;
+    }
+    this.sentMsgIds.delete(id);
+    return true;
   }
 
   async restoreAll() {
@@ -167,7 +190,8 @@ export class SessionManager {
         const enriched = [];
 
         for (const msg of messages || []) {
-          if (!msg || !msg.key || msg.key.fromMe) continue;
+          if (!msg || !msg.key) continue;
+          if (msg.key.fromMe && this._isRecentlySentByUs(msg.key.id)) continue;
           const copy = await this._enrichLidMessage(sock, msg);
           await this._cacheInboundMedia(sock, msg, copy);
           enriched.push(copy);
@@ -502,6 +526,7 @@ export class SessionManager {
       throw new Error("Invalid recipient number");
     }
     const sent = await entry.sock.sendMessage(jid, { text: String(text || "") });
+    this._rememberSentMsg(sent);
     return await this._attachLidIfKnown(entry.sock, jid, sent || {});
   }
 
@@ -541,6 +566,7 @@ export class SessionManager {
     }
 
     const sent = await entry.sock.sendMessage(jid, payload);
+    this._rememberSentMsg(sent);
     return await this._attachLidIfKnown(entry.sock, jid, sent || {});
   }
 

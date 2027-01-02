@@ -300,8 +300,7 @@ async def evolution_instance_webhook(
                 continue
 
             key = msg.get("key") or {}
-            if key.get("fromMe"):
-                continue
+            is_from_me = bool(key.get("fromMe"))
 
             remote_jid = str(key.get("remoteJid") or "")
             if not remote_jid or remote_jid == "status@broadcast":
@@ -358,49 +357,81 @@ async def evolution_instance_webhook(
                         resolved_real_phone = lookup_phone_by_lid_in_redis(instance_name, phone)
                         if resolved_real_phone:
                             phone = resolved_real_phone
-                        elif push_name:
+                        elif push_name and not is_from_me:
                             contact_id = await ghl.find_unique_contact_by_name(db, ghl_location, push_name)
 
                 if not contact_id:
-                    contact_id = await ghl.upsert_contact(db, ghl_location, phone=phone, name=push_name)
+                    contact_id = await ghl.upsert_contact(
+                        db,
+                        ghl_location,
+                        phone=phone,
+                        name=None if is_from_me else push_name,
+                    )
 
                 tags_to_apply = list(custom_tags)
                 if is_lid_only and not resolved_real_phone and not is_group:
                     tags_to_apply.append("whatsapp-lid")
 
-                try:
-                    if tags_to_apply:
-                        await ghl.add_contact_tags(db, ghl_location, contact_id, tags_to_apply)
-                    try:
-                        await ghl.send_inbound_message(
-                            db,
-                            ghl_location,
-                            contact_id=contact_id,
-                            message=text,
-                            attachments=inbound_attachments,
-                        )
-                    except GHLAPIError as att_exc:
-                        if inbound_attachments and ("400" in str(att_exc) or "422" in str(att_exc)):
+                async def _deliver_to_ghl(cid: str) -> None:
+                    if is_from_me:
+                        now_mono = time.monotonic()
+                        _RECENT_LOGGED_FINGERPRINTS[(ghl_location.location_id, cid, text)] = now_mono
+                        try:
+                            logged = await ghl.log_outbound_message(
+                                db,
+                                ghl_location,
+                                contact_id=cid,
+                                message=text,
+                                attachments=inbound_attachments,
+                            )
+                        except GHLAPIError as att_exc:
+                            if inbound_attachments and ("400" in str(att_exc) or "422" in str(att_exc)):
+                                logged = await ghl.log_outbound_message(
+                                    db,
+                                    ghl_location,
+                                    contact_id=cid,
+                                    message=f"{text} ({inbound_attachments[0]})",
+                                )
+                            else:
+                                raise
+                        msg_id = logged.get("messageId") or logged.get("id") or (logged.get("message") or {}).get("id")
+                        if msg_id:
+                            _RECENT_LOGGED_MSG_IDS[str(msg_id)] = now_mono
+                    else:
+                        try:
                             await ghl.send_inbound_message(
                                 db,
                                 ghl_location,
-                                contact_id=contact_id,
-                                message=f"{text} ({inbound_attachments[0]})",
+                                contact_id=cid,
+                                message=text,
+                                attachments=inbound_attachments,
                             )
-                        else:
-                            raise
+                        except GHLAPIError as att_exc:
+                            if inbound_attachments and ("400" in str(att_exc) or "422" in str(att_exc)):
+                                await ghl.send_inbound_message(
+                                    db,
+                                    ghl_location,
+                                    contact_id=cid,
+                                    message=f"{text} ({inbound_attachments[0]})",
+                                )
+                            else:
+                                raise
+
+                try:
+                    if tags_to_apply and not is_from_me:
+                        await ghl.add_contact_tags(db, ghl_location, contact_id, tags_to_apply)
+                    await _deliver_to_ghl(contact_id)
                 except GHLAPIError as inner_exc:
                     if used_cached_map and ("Contact not found" in str(inner_exc) or "404" in str(inner_exc)):
-                        contact_id = await ghl.upsert_contact(db, ghl_location, phone=phone, name=push_name)
-                        if tags_to_apply:
-                            await ghl.add_contact_tags(db, ghl_location, contact_id, tags_to_apply)
-                        await ghl.send_inbound_message(
+                        contact_id = await ghl.upsert_contact(
                             db,
                             ghl_location,
-                            contact_id=contact_id,
-                            message=text,
-                            attachments=inbound_attachments,
+                            phone=phone,
+                            name=None if is_from_me else push_name,
                         )
+                        if tags_to_apply and not is_from_me:
+                            await ghl.add_contact_tags(db, ghl_location, contact_id, tags_to_apply)
+                        await _deliver_to_ghl(contact_id)
                     else:
                         raise
 

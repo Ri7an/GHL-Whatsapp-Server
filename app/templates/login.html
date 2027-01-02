@@ -19,21 +19,25 @@
 </head>
 <body>
   <div class="card">
-    <h1>Welcome Back</h1>
-    <p class="muted">Log in to manage your GoHighLevel WhatsApp integration.</p>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <h1 data-i18n="auth.login_title">Welcome Back</h1>
+      <button id="lang-btn" onclick="toggleLang()" style="padding:5px 10px;border-radius:6px;border:1px solid #263248;background:#1e293b;color:#f8fafc;cursor:pointer;font-size:12px;">عربي</button>
+    </div>
+    <p class="muted" data-i18n="auth.login_sub">Log in to manage your GoHighLevel WhatsApp integration.</p>
 
-    <label>Email Address</label>
+    <label data-i18n="auth.email">Email Address</label>
     <input type="email" id="email" placeholder="you@company.com" />
-    <label>Password</label>
+    <label data-i18n="auth.pass">Password</label>
     <input type="password" id="password" placeholder="••••••••" onkeydown="if(event.key==='Enter') submitLogin()" />
 
-    <button class="btn" id="login-btn" onclick="submitLogin()">Log In</button>
+    <button class="btn" id="login-btn" onclick="submitLogin()" data-i18n="auth.login_btn">Log In</button>
     <div id="err" class="err"></div>
 
     <p class="muted" style="margin-top:16px;text-align:center;">
-      Don't have an account? <a href="/signup">Start Free Trial</a>
+      <span data-i18n="auth.no_acc">Don't have an account?</span> <a href="/signup" data-i18n="nav.start_trial">Start Free Trial</a>
     </p>
   </div>
+  <script src="/static/i18n.js"></script>
 
   <script>
     async function submitLogin() {

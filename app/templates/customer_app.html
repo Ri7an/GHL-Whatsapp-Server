@@ -23,7 +23,8 @@
     <div style="font-weight:800;">{{ app_name }}</div>
     <div style="display:flex;align-items:center;gap:12px;">
       <span class="muted">{{ customer.email }}</span>
-      <button class="btn btn-outline" onclick="logout()">Log Out</button>
+      <button id="lang-btn" class="btn btn-outline" onclick="toggleLang()" style="padding:6px 12px;">عربي</button>
+      <button class="btn btn-outline" onclick="logout()" data-i18n="app.logout">Log Out</button>
     </div>
   </header>
 
@@ -34,12 +35,12 @@
           <h2 style="margin:0 0 4px;">Welcome, {{ customer.name }}</h2>
           <div class="muted">Phone: {{ customer.phone }}</div>
         </div>
-        <a class="btn btn-primary" href="/auth/install">+ Connect GoHighLevel Sub-account</a>
+        <a class="btn btn-primary" href="/auth/install" data-i18n="app.connect_ghl">+ Connect GoHighLevel Sub-account</a>
       </div>
     </div>
 
     <div class="card">
-      <h3 style="margin:0 0 8px;">Your Connected Sub-accounts</h3>
+      <h3 style="margin:0 0 8px;" data-i18n="app.linked">Your Connected Sub-accounts</h3>
       {% if locations %}
         {% for loc in locations %}
           <div class="loc-row">
@@ -47,7 +48,7 @@
               <strong>{{ loc.location_id }}</strong>
               <span class="muted" style="margin-left:10px;">Plan: <strong>{{ loc.plan_name }}</strong> · Max #: {{ loc.max_numbers }}</span>
             </div>
-            <a class="btn btn-primary" href="/connect?locationId={{ loc.location_id }}">Manage Numbers, Tags &amp; Billing</a>
+            <a class="btn btn-primary" href="/connect?locationId={{ loc.location_id }}" data-i18n="app.manage">Manage Numbers, Tags &amp; Billing</a>
           </div>
         {% endfor %}
       {% else %}
@@ -56,6 +57,7 @@
     </div>
   </div>
 
+  <script src="/static/i18n.js"></script>
   <script>
     async function logout() {
       await fetch("/api/customer/logout", { method: "POST" });

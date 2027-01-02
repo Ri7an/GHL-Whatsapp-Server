@@ -68,10 +68,13 @@
       <div class="card">
         <div class="between">
           <div>
-            <h1>WhatsApp Numbers &amp; Options</h1>
+            <h1 data-i18n="connect.title">WhatsApp Numbers &amp; Options</h1>
             <p id="plan-info">Loading plan limits...</p>
           </div>
-          <button id="add-num-btn" class="btn btn-primary" onclick="addNumber()">+ Add WhatsApp Number</button>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button id="lang-btn" class="btn btn-secondary" onclick="toggleLang()">عربي</button>
+            <button id="add-num-btn" class="btn btn-primary" onclick="addNumber()" data-i18n="connect.add">+ Add WhatsApp Number</button>
+          </div>
         </div>
 
         <div id="sub-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-top:16px;padding-top:14px;border-top:1px solid #e5e7eb;">
@@ -102,7 +105,7 @@
         </div>
 
         <div id="upgrade-box" style="display:none;margin-top:16px;padding-top:14px;border-top:1px solid #e5e7eb;">
-          <h2 style="margin:0 0 8px;font-size:15px;">Upgrade / Renew Subscription</h2>
+          <h2 style="margin:0 0 8px;font-size:15px;" data-i18n="connect.upgrade">Upgrade / Renew Subscription</h2>
           <div id="billing-plans" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;"></div>
         </div>
       </div>
@@ -124,6 +127,7 @@
     </div>
   </div>
 
+  <script src="/static/i18n.js"></script>
   {% if is_installed %}
   <script>
     const locationId = "{{ location_id }}";
@@ -198,6 +202,7 @@
         </div>
       `).join("");
 
+      if (window.applyCurrentLang) window.applyCurrentLang();
       if (activeNumberId) {
         const current = portalData.numbers.find(x => x.id === activeNumberId);
         if (current && current.wa_status === "open") {

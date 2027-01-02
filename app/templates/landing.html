@@ -75,23 +75,24 @@
     <div class="container nav-inner">
       <div class="brand"><span class="brand-dot"></span> {{ app_name }}</div>
       <div class="nav-links">
-        <a href="#features">Features</a>
-        <a href="#compare">Cost Savings</a>
-        <a href="#pricing">Pricing</a>
-        <a href="/login">Log in</a>
-        <a class="btn btn-primary" href="/signup" style="padding:8px 16px;">Start {{ trial_days }}-Day Free Trial</a>
+        <a href="#features" data-i18n="nav.features">Features</a>
+        <a href="#compare" data-i18n="nav.compare">Cost Savings</a>
+        <a href="#pricing" data-i18n="nav.pricing">Pricing</a>
+        <a href="/login" data-i18n="nav.login">Log in</a>
+        <button id="lang-btn" class="btn btn-outline" onclick="toggleLang()" style="padding:6px 12px;font-size:12px;">عربي</button>
+        <a class="btn btn-primary" href="/signup" data-i18n="nav.start_trial" style="padding:8px 16px;">Start {{ trial_days }}-Day Free Trial</a>
       </div>
     </div>
   </nav>
 
   <section class="hero">
     <div class="container">
-      <div class="pill">{{ trial_days }}-Day Free Trial · No Credit Card Required</div>
-      <h1>Connect Unlimited WhatsApp Numbers to GoHighLevel in 60 Seconds</h1>
-      <p>Two-way WhatsApp messaging inside GoHighLevel Conversations &amp; Workflows. Scan a QR code, auto-tag leads, route multi-number replies, and automate follow-ups effortlessly.</p>
+      <div class="pill" data-i18n="hero.pill">{{ trial_days }}-Day Free Trial · No Credit Card Required</div>
+      <h1 data-i18n="hero.title">Connect Unlimited WhatsApp Numbers to GoHighLevel in 60 Seconds</h1>
+      <p data-i18n="hero.sub">Two-way WhatsApp messaging inside GoHighLevel Conversations &amp; Workflows. Scan a QR code, auto-tag leads, route multi-number replies, and automate follow-ups effortlessly.</p>
       <div class="hero-cta">
-        <a class="btn btn-primary" href="/signup">Create Account &amp; Start {{ trial_days }}-Day Free Trial</a>
-        <a class="btn btn-outline" href="#compare">See How Much You Save</a>
+        <a class="btn btn-primary" href="/signup" data-i18n="hero.cta_primary">Create Account &amp; Start {{ trial_days }}-Day Free Trial</a>
+        <a class="btn btn-outline" href="#compare" data-i18n="hero.cta_sec">See How Much You Save</a>
       </div>
     </div>
   </section>
@@ -99,24 +100,24 @@
   <section class="section" id="features">
     <div class="container">
       <div class="section-title">
-        <h2>Built for GoHighLevel Agencies &amp; Businesses</h2>
-        <p>Everything you need to run WhatsApp directly inside your CRM.</p>
+        <h2 data-i18n="feat.title">Built for GoHighLevel Agencies &amp; Businesses</h2>
+        <p data-i18n="feat.sub">Everything you need to run WhatsApp directly inside your CRM.</p>
       </div>
       <div class="grid-3">
         <div class="card">
           <div class="icon-box">⚡</div>
-          <h3>Instant QR Setup</h3>
-          <p>Install the app on any GoHighLevel sub-account, scan the QR code, and start sending &amp; receiving messages in under a minute.</p>
+          <h3 data-i18n="feat.1.t">Instant QR Setup</h3>
+          <p data-i18n="feat.1.d">Install the app on any GoHighLevel sub-account, scan the QR code, and start sending &amp; receiving messages in under a minute.</p>
         </div>
         <div class="card">
           <div class="icon-box">📱</div>
-          <h3>Multi-Number &amp; Smart Routing</h3>
-          <p>Connect multiple WhatsApp numbers per sub-account. Replies automatically route back through the exact number the lead messaged.</p>
+          <h3 data-i18n="feat.2.t">Multi-Number &amp; Smart Routing</h3>
+          <p data-i18n="feat.2.d">Connect multiple WhatsApp numbers per sub-account. Replies automatically route back through the exact number the lead messaged.</p>
         </div>
         <div class="card">
           <div class="icon-box">🏷️</div>
-          <h3>Auto-Tags &amp; Workflows</h3>
-          <p>Apply custom tags automatically per WhatsApp number and trigger automated messages from GoHighLevel Workflows.</p>
+          <h3 data-i18n="feat.3.t">Auto-Tags &amp; Workflows</h3>
+          <p data-i18n="feat.3.d">Apply custom tags automatically per WhatsApp number and trigger automated messages from GoHighLevel Workflows.</p>
         </div>
       </div>
     </div>
@@ -125,31 +126,31 @@
   <section class="section" id="compare" style="background:rgba(15,23,42,0.45);">
     <div class="container">
       <div class="section-title">
-        <h2>Stop Paying Per-Template Fees to Meta</h2>
-        <p>Official WhatsApp Cloud API charges per marketing/utility template. Look at the math:</p>
+        <h2 data-i18n="cmp.title">Stop Paying Per-Template Fees to Meta</h2>
+        <p data-i18n="cmp.sub">Official WhatsApp Cloud API charges per marketing/utility template. Look at the math:</p>
       </div>
       <div class="grid-3">
         <div class="card">
-          <h3>Official Meta API</h3>
-          <div class="price-tag" style="color:#f87171;">3–5.5 EGP <span>/ message</span></div>
+          <h3 data-i18n="cmp.meta.t">Official Meta API</h3>
+          <div class="price-tag" style="color:#f87171;" data-i18n="cmp.meta.p">3–5.5 EGP <span>/ message</span></div>
           <ul class="feat-list">
-            <li>200–350 marketing messages = <strong>1,000+ EGP</strong></li>
-            <li>1,000 messages = <strong>5,000+ EGP / mo</strong></li>
-            <li>Strict template approvals &amp; delays</li>
+            <li data-i18n="cmp.meta.1">200–350 marketing messages = <strong>1,000+ EGP</strong></li>
+            <li data-i18n="cmp.meta.2">1,000 messages = <strong>5,000+ EGP / mo</strong></li>
+            <li data-i18n="cmp.meta.3">Strict template approvals &amp; delays</li>
           </ul>
         </div>
         <div class="card featured">
           <h3>{{ app_name }}</h3>
-          <div class="price-tag" style="color:#4ade80;">1,000 EGP <span>/ month flat</span></div>
+          <div class="price-tag" style="color:#4ade80;" data-i18n="cmp.our.p">1,000 EGP <span>/ month flat</span></div>
           <ul class="feat-list">
-            <li>Unlimited two-way &amp; workflow messages</li>
-            <li>Zero per-message or template fees</li>
-            <li>Instant QR link in 60 seconds</li>
+            <li data-i18n="cmp.our.1">Unlimited two-way &amp; workflow messages</li>
+            <li data-i18n="cmp.our.2">Zero per-message or template fees</li>
+            <li data-i18n="cmp.our.3">Instant QR link in 60 seconds</li>
           </ul>
         </div>
         <div class="card">
-          <h3>Fair-Use Policy</h3>
-          <p style="margin-top:10px;line-height:1.65;">
+          <h3 data-i18n="cmp.fair.t">Fair-Use Policy</h3>
+          <p style="margin-top:10px;line-height:1.65;" data-i18n="cmp.fair.d">
             Because this integration connects your real WhatsApp number via WhatsApp Web (not the official Meta Cloud API), avoid sending unsolicited bulk spam or rapid cold blasts so WhatsApp does not restrict or ban your number.
           </p>
         </div>
@@ -160,21 +161,21 @@
   <section class="section" id="how-it-works">
     <div class="container">
       <div class="section-title">
-        <h2>How It Works</h2>
-        <p>Three simple steps to go live.</p>
+        <h2 data-i18n="how.title">How It Works</h2>
+        <p data-i18n="how.sub">Three simple steps to go live.</p>
       </div>
       <div class="grid-3">
         <div class="card">
-          <h3>1. Authorize Sub-account</h3>
-          <p>Click "Start {{ trial_days }}-Day Free Trial" and select your GoHighLevel sub-account.</p>
+          <h3 data-i18n="how.1.t">1. Authorize Sub-account</h3>
+          <p data-i18n="how.1.d">Click "Start {{ trial_days }}-Day Free Trial" and select your GoHighLevel sub-account.</p>
         </div>
         <div class="card">
-          <h3>2. Scan WhatsApp QR</h3>
-          <p>Link your WhatsApp number directly from the embedded GoHighLevel portal.</p>
+          <h3 data-i18n="how.2.t">2. Scan WhatsApp QR</h3>
+          <p data-i18n="how.2.d">Link your WhatsApp number directly from the embedded GoHighLevel portal.</p>
         </div>
         <div class="card">
-          <h3>3. Automate &amp; Scale</h3>
-          <p>Chat from GHL Conversations, send via Workflows, and upgrade anytime via Paymob.</p>
+          <h3 data-i18n="how.3.t">3. Automate &amp; Scale</h3>
+          <p data-i18n="how.3.d">Chat from GHL Conversations, send via Workflows, and upgrade anytime via Paymob.</p>
         </div>
       </div>
     </div>
@@ -183,8 +184,8 @@
   <section class="section" id="pricing">
     <div class="container">
       <div class="section-title">
-        <h2>Simple, Transparent Pricing</h2>
-        <p>Start with a full {{ trial_days }}-day free trial. Upgrade inside your GoHighLevel portal anytime.</p>
+        <h2 data-i18n="price.title">Simple, Transparent Pricing</h2>
+        <p data-i18n="price.sub">Start with a full {{ trial_days }}-day free trial. Upgrade inside your GoHighLevel portal anytime.</p>
       </div>
       <div class="grid-3">
         {% for plan in plans %}
@@ -215,5 +216,6 @@
       </div>
     </div>
   </footer>
+  <script src="/static/i18n.js"></script>
 </body>
 </html>

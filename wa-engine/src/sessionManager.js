@@ -241,7 +241,7 @@ export class SessionManager {
     let found = null;
     for (const [keyName, fallbackMime, fallbackName] of mediaTypes) {
       if (m[keyName] && typeof m[keyName] === "object") {
-        found = { obj: m[keyName], fallbackMime, fallbackName };
+        found = { keyName, obj: m[keyName], fallbackMime, fallbackName };
         break;
       }
     }
@@ -265,11 +265,24 @@ export class SessionManager {
 
       this._pruneMediaCache();
       const mediaId = crypto.randomBytes(16).toString("hex");
-      const mimetype = String(found.obj.mimetype || found.fallbackMime).split(";")[0].trim();
-      const filename = String(found.obj.fileName || found.fallbackName);
+      let finalBuffer = buffer;
+      let mimetype = String(found.obj.mimetype || found.fallbackMime).split(";")[0].trim();
+      let filename = String(found.obj.fileName || found.fallbackName);
+
+      if (found.keyName === "audioMessage" && !mimetype.includes("mpeg")) {
+        const mp3Buf = await this._runFfmpeg(
+          ["-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-vn", "-c:a", "libmp3lame", "-b:a", "64k", "-f", "mp3", "pipe:1"],
+          buffer
+        );
+        if (mp3Buf) {
+          finalBuffer = mp3Buf;
+          mimetype = "audio/mpeg";
+          filename = "voice-note.mp3";
+        }
+      }
 
       this.mediaCache.set(mediaId, {
-        buffer,
+        buffer: finalBuffer,
         mimetype,
         filename,
         expiresAt: Date.now() + MEDIA_CACHE_TTL_MS,

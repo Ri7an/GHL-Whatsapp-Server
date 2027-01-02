@@ -371,13 +371,24 @@ async def evolution_instance_webhook(
                 try:
                     if tags_to_apply:
                         await ghl.add_contact_tags(db, ghl_location, contact_id, tags_to_apply)
-                    await ghl.send_inbound_message(
-                        db,
-                        ghl_location,
-                        contact_id=contact_id,
-                        message=text,
-                        attachments=inbound_attachments,
-                    )
+                    try:
+                        await ghl.send_inbound_message(
+                            db,
+                            ghl_location,
+                            contact_id=contact_id,
+                            message=text,
+                            attachments=inbound_attachments,
+                        )
+                    except GHLAPIError as att_exc:
+                        if inbound_attachments and ("400" in str(att_exc) or "422" in str(att_exc)):
+                            await ghl.send_inbound_message(
+                                db,
+                                ghl_location,
+                                contact_id=contact_id,
+                                message=f"{text} ({inbound_attachments[0]})",
+                            )
+                        else:
+                            raise
                 except GHLAPIError as inner_exc:
                     if used_cached_map and ("Contact not found" in str(inner_exc) or "404" in str(inner_exc)):
                         contact_id = await ghl.upsert_contact(db, ghl_location, phone=phone, name=push_name)

@@ -96,42 +96,55 @@ def admin_logout(response: Response):
     return {"status": "logged_out"}
 
 
+def _serialize_location(g: GHLLocation) -> dict:
+    return {
+        "location_id": g.location_id,
+        "instance_name": g.instance_name,
+        "status": g.wa_status,
+        "phone_number": g.phone_number,
+        "is_active": g.is_active,
+        "max_numbers": g.max_numbers,
+        "plan_name": g.plan_name,
+        "billing_cycle": g.billing_cycle,
+        "subscription_expires_at": g.subscription_expires_at.isoformat() if g.subscription_expires_at else None,
+    }
+
+
 @router.get("/overview", dependencies=[Depends(require_admin)])
 def admin_overview(db: Session = Depends(get_db)):
     ghl_locations = db.query(GHLLocation).order_by(GHLLocation.id.desc()).all()
     ghl_numbers = db.query(GHLNumber).all()
-    customers = {c.id: c for c in db.query(CustomerUser).all()}
+    customers = db.query(CustomerUser).order_by(CustomerUser.id.desc()).all()
     open_ghl_nums = sum(1 for n in ghl_numbers if n.wa_status == "open")
+
+    locs_by_customer: dict[int, list[dict]] = {}
+    unassigned_locations: list[dict] = []
+    for g in ghl_locations:
+        serialized = _serialize_location(g)
+        if g.customer_id:
+            locs_by_customer.setdefault(g.customer_id, []).append(serialized)
+        else:
+            unassigned_locations.append(serialized)
 
     return {
         "stats": {
+            "customers_count": len(customers),
             "ghl_locations_count": len(ghl_locations),
             "connected_numbers": open_ghl_nums,
-            "customers_count": len(customers),
         },
-        "ghl_locations": [
+        "customers": [
             {
-                "location_id": g.location_id,
-                "instance_name": g.instance_name,
-                "status": g.wa_status,
-                "phone_number": g.phone_number,
-                "is_active": g.is_active,
-                "max_numbers": g.max_numbers,
-                "plan_name": g.plan_name,
-                "billing_cycle": g.billing_cycle,
-                "subscription_expires_at": g.subscription_expires_at.isoformat() if g.subscription_expires_at else None,
-                "customer": (
-                    {
-                        "name": customers[g.customer_id].name,
-                        "email": customers[g.customer_id].email,
-                        "phone": customers[g.customer_id].phone,
-                    }
-                    if g.customer_id and g.customer_id in customers
-                    else None
-                ),
+                "id": c.id,
+                "name": c.name,
+                "email": c.email,
+                "phone": c.phone,
+                "is_verified": c.is_verified,
+                "created_at": c.created_at.isoformat() if c.created_at else None,
+                "locations": locs_by_customer.get(c.id, []),
             }
-            for g in ghl_locations
+            for c in customers
         ],
+        "unassigned_locations": unassigned_locations,
     }
 
 

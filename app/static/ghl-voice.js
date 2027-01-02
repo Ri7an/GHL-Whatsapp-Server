@@ -16,19 +16,35 @@
 
   function getContextIds() {
     var path = window.location.pathname || "";
-    var locMatch = path.match(/\/location\/([a-zA-Z0-9]+)/);
-    var convMatch = path.match(/\/conversations\/conversations\/([a-zA-Z0-9]+)/);
-    var contactMatch = path.match(/\/contacts\/detail\/([a-zA-Z0-9]+)/);
+    var search = new URLSearchParams(window.location.search || "");
+    var locMatch = path.match(/\/location\/([a-zA-Z0-9_-]+)/);
+    var convMatch = path.match(/\/conversations\/(?:conversations|detail)\/([a-zA-Z0-9_-]+)/);
+    var contactMatch = path.match(/\/contacts\/detail\/([a-zA-Z0-9_-]+)/);
+
+    var contactId = (contactMatch && contactMatch[1]) || search.get("contactId") || null;
+    if (!contactId) {
+      var contactLink = document.querySelector('a[href*="/contacts/detail/"]');
+      if (contactLink) {
+        var linkMatch = (contactLink.getAttribute("href") || "").match(/\/contacts\/detail\/([a-zA-Z0-9_-]+)/);
+        if (linkMatch) contactId = linkMatch[1];
+      }
+    }
+
+    var conversationId = (convMatch && convMatch[1]) || search.get("conversationId") || null;
     return {
       locationId: locMatch ? locMatch[1] : null,
-      conversationId: convMatch ? convMatch[1] : null,
-      contactId: contactMatch ? contactMatch[1] : null,
+      conversationId: conversationId,
+      contactId: contactId,
     };
   }
 
   function isChatView() {
+    var path = window.location.pathname || "";
     var ctx = getContextIds();
-    return Boolean(ctx.locationId && (ctx.conversationId || ctx.contactId));
+    return Boolean(
+      ctx.locationId &&
+        (path.indexOf("/conversations") !== -1 || path.indexOf("/contacts/detail/") !== -1)
+    );
   }
 
   function fmtTime(s) {

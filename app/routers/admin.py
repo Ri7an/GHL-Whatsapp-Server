@@ -17,7 +17,7 @@ from app.services.evolution import (
     extract_qr_base64,
 )
 from app.services.security import check_rate_limit, decrypt_secret, encrypt_secret, get_client_ip
-from app.services.subscription import get_or_create_platform_settings
+from app.services.subscription import cleanup_ghl_location, get_or_create_platform_settings
 
 router = APIRouter(prefix="/v1/admin", tags=["GHL Admin"])
 
@@ -190,6 +190,11 @@ def update_ghl_plan(location_id: str, body: UpdateGHLPlanRequest, db: Session = 
         "billing_cycle": loc.billing_cycle,
         "subscription_expires_at": loc.subscription_expires_at.isoformat() if loc.subscription_expires_at else None,
     }
+
+
+@router.delete("/ghl/{location_id}", dependencies=[Depends(require_admin)])
+async def delete_ghl_location(location_id: str, db: Session = Depends(get_db)):
+    return await cleanup_ghl_location(db, location_id)
 
 
 @router.post("/instances/{instance_name}/sync-webhook", dependencies=[Depends(require_admin)])

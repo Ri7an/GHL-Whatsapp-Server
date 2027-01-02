@@ -1,7 +1,11 @@
 from datetime import datetime, timezone
+import logging
 from sqlalchemy.orm import Session
 
-from app.models import GHLLocation, PlatformSettings
+from app.models import ContactRoute, GHLLocation, GHLNumber, LidMapping, PlatformSettings
+from app.services.evolution import EvolutionAPIError, EvolutionClient
+
+logger = logging.getLogger(__name__)
 
 
 def get_or_create_platform_settings(db: Session) -> PlatformSettings:
@@ -91,3 +95,32 @@ def get_plans_catalog(ps: PlatformSettings) -> list[dict]:
             ],
         },
     ]
+
+
+async def cleanup_ghl_location(db: Session, location_id: str) -> dict:
+    """Disconnect & delete all WhatsApp instances and DB records for a GHL location."""
+    location = db.query(GHLLocation).filter(GHLLocation.location_id == location_id).first()
+    numbers = db.query(GHLNumber).filter(GHLNumber.location_id == location_id).all()
+
+    instance_names = {n.instance_name for n in numbers if n.instance_name}
+    if location and location.instance_name:
+        instance_names.add(location.instance_name)
+
+    evo = EvolutionClient()
+    deleted_instances: list[str] = []
+    for inst in instance_names:
+        try:
+            await evo.delete_instance(inst)
+            deleted_instances.append(inst)
+        except EvolutionAPIError as exc:
+            logger.warning("Failed deleting wa-engine instance %s during cleanup: %s", inst, exc)
+
+    if instance_names:
+        db.query(LidMapping).filter(LidMapping.instance_name.in_(instance_names)).delete(synchronize_session=False)
+    db.query(ContactRoute).filter(ContactRoute.location_id == location_id).delete(synchronize_session=False)
+    db.query(GHLNumber).filter(GHLNumber.location_id == location_id).delete(synchronize_session=False)
+    if location:
+        db.delete(location)
+    db.commit()
+
+    return {"status": "cleaned", "location_id": location_id, "deleted_instances": deleted_instances}

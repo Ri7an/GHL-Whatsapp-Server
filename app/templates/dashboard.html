@@ -407,6 +407,7 @@
             <button class="btn btn-sm ${g.is_active ? 'btn-danger' : 'btn-primary'}" onclick="toggleGhlActive('${esc(g.location_id)}', ${!g.is_active})">${g.is_active ? 'Pause' : 'Activate'}</button>
             <button class="btn btn-sm" onclick="syncWebhook('${esc(g.instance_name)}')">Sync Webhook</button>
             <a class="btn btn-blue btn-sm" href="/connect?locationId=${encodeURIComponent(g.location_id)}" target="_blank">Open Portal</a>
+            <button class="btn btn-danger btn-sm" onclick="deleteGhlLocation('${esc(g.location_id)}')">Delete</button>
           </div>
         </div>`;
     }
@@ -473,6 +474,11 @@
     async function syncWebhook(instanceName) {
       await api(`/v1/admin/instances/${encodeURIComponent(instanceName)}/sync-webhook`, { method: "POST" });
       toast("Webhook synced!");
+    }
+    async function deleteGhlLocation(locationId) {
+      if (!confirm(`Delete ${locationId} and disconnect all its WhatsApp numbers?`)) return;
+      await api(`/v1/admin/ghl/${encodeURIComponent(locationId)}`, { method: "DELETE" });
+      toast("Location & numbers deleted"); await refreshAll();
     }
     async function loadErrors() {
       const data = await api("/v1/admin/errors");

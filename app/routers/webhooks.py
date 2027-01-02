@@ -19,7 +19,7 @@ from app.services.redis_lid import (
     lookup_lid_by_phone_in_redis,
     lookup_phone_by_lid_in_redis,
 )
-from app.services.subscription import get_plan_capabilities, is_subscription_valid
+from app.services.subscription import cleanup_ghl_location, get_plan_capabilities, is_subscription_valid
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/webhooks", tags=["Webhooks"])
@@ -184,6 +184,36 @@ async def ghl_outbound_webhook(
             logger.warning("Failed to log Custom Action message to GHL Conversations: %s", exc)
 
     return {"status": "sent", "instance": target_instance, "results": results}
+
+
+@router.post("/ghl/app")
+async def ghl_app_lifecycle_webhook(
+    request: Request,
+    secret: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    """
+    Handle GoHighLevel Marketplace App lifecycle webhooks (e.g. UNINSTALL).
+    Deletes all linked WhatsApp instances and DB records for that locationId.
+    """
+    settings = get_settings()
+    provided_secret = secret or request.headers.get("x-webhook-secret")
+    if settings.webhook_secret:
+        if provided_secret is not None and provided_secret != settings.webhook_secret:
+            raise HTTPException(status_code=403, detail="Invalid webhook secret.")
+        if settings.require_ghl_webhook_secret and provided_secret != settings.webhook_secret:
+            raise HTTPException(status_code=403, detail="Missing webhook secret.")
+
+    payload: dict[str, Any] = await request.json()
+    event_type = str(payload.get("type") or payload.get("event") or "").upper()
+    location_id = payload.get("locationId") or (payload.get("data") or {}).get("locationId")
+
+    if event_type in ("UNINSTALL", "APP_UNINSTALL") and location_id:
+        res = await cleanup_ghl_location(db, str(location_id))
+        logger.info("Processed GHL UNINSTALL for %s: %s", location_id, res)
+        return res
+
+    return {"status": "ignored", "event": event_type}
 
 
 async def _cache_outbound_lid_bg(instance_name: str, phone: str, contact_id: str) -> None:

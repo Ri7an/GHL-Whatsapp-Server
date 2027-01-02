@@ -37,7 +37,14 @@ async def ghl_outbound_webhook(
     data_obj = payload.get("data") if isinstance(payload.get("data"), dict) else {}
     extras_obj = payload.get("extras") if isinstance(payload.get("extras"), dict) else {}
 
-    location_id = payload.get("locationId") or extras_obj.get("locationId") or data_obj.get("locationId")
+    location_id = (
+        payload.get("locationId")
+        or extras_obj.get("locationId")
+        or data_obj.get("locationId")
+        or request.query_params.get("locationId")
+        or request.headers.get("locationid")
+        or request.headers.get("x-ghl-location-id")
+    )
     contact_id = payload.get("contactId") or extras_obj.get("contactId") or data_obj.get("contactId")
     phone = payload.get("phone") or data_obj.get("phone") or extras_obj.get("phone")
     message_text = str(

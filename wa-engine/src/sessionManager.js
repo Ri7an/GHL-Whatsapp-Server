@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { spawn } from "node:child_process";
 import makeWASocket, {
   DisconnectReason,
   downloadMediaMessage,
@@ -401,6 +402,45 @@ export class SessionManager {
     return { status: "deleted" };
   }
 
+  async _toOpusOggBuffer(mediaUrl) {
+    try {
+      const resp = await fetch(mediaUrl, { signal: AbortSignal.timeout(15000) });
+      if (!resp.ok) return null;
+      const inputBuf = Buffer.from(await resp.arrayBuffer());
+      return await new Promise((resolve) => {
+        const ff = spawn("ffmpeg", [
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-i",
+          "pipe:0",
+          "-vn",
+          "-c:a",
+          "libopus",
+          "-b:a",
+          "32k",
+          "-ar",
+          "48000",
+          "-ac",
+          "1",
+          "-f",
+          "ogg",
+          "pipe:1",
+        ]);
+        const chunks = [];
+        ff.stdout.on("data", (d) => chunks.push(d));
+        ff.on("error", () => resolve(null));
+        ff.on("close", (code) => {
+          resolve(code === 0 && chunks.length > 0 ? Buffer.concat(chunks) : null);
+        });
+        ff.stdin.write(inputBuf);
+        ff.stdin.end();
+      });
+    } catch {
+      return null;
+    }
+  }
+
   async _attachLidIfKnown(sock, jid, result) {
     if (!result || !jid || jid.endsWith("@lid")) return result;
     try {
@@ -444,7 +484,12 @@ export class SessionManager {
     } else if (mediatype === "video") {
       payload = { video: { url: mediaUrl }, caption: caption || undefined };
     } else if (mediatype === "audio") {
-      payload = { audio: { url: mediaUrl }, ptt: true };
+      const oggBuffer = await this._toOpusOggBuffer(mediaUrl);
+      if (oggBuffer) {
+        payload = { audio: oggBuffer, ptt: true, mimetype: "audio/ogg; codecs=opus" };
+      } else {
+        payload = { audio: { url: mediaUrl }, ptt: true };
+      }
     } else {
       payload = {
         document: { url: mediaUrl },

@@ -444,7 +444,7 @@ export class SessionManager {
     } else if (mediatype === "video") {
       payload = { video: { url: mediaUrl }, caption: caption || undefined };
     } else if (mediatype === "audio") {
-      payload = { audio: { url: mediaUrl }, ptt: false };
+      payload = { audio: { url: mediaUrl }, ptt: true };
     } else {
       payload = {
         document: { url: mediaUrl },

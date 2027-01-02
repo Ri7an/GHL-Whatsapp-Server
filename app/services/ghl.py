@@ -155,6 +155,11 @@ class GHLClient:
         result = await self._authed_request(db, location, "GET", f"/contacts/{contact_id}")
         return result.get("contact") or result
 
+    async def get_conversation(self, db: Session, location: GHLLocation, conversation_id: str) -> dict[str, Any]:
+        """Fetch a conversation record from GHL to resolve contactId."""
+        result = await self._authed_request(db, location, "GET", f"/conversations/{conversation_id}")
+        return result.get("conversation") or result
+
     async def find_unique_contact_by_name(
         self,
         db: Session,

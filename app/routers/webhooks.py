@@ -1,9 +1,11 @@
 import hashlib
 import hmac
 import logging
+import secrets
 import time
 from typing import Any, Optional
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -29,6 +31,11 @@ router = APIRouter(prefix="/webhooks", tags=["Webhooks"])
 # Dedup caches to prevent infinite loops when logging Custom Action messages into GHL Conversations
 _RECENT_LOGGED_MSG_IDS: dict[str, float] = {}
 _RECENT_LOGGED_FINGERPRINTS: dict[tuple[str, str, str], float] = {}
+
+# Short-lived in-memory cache for outbound voice notes recorded via GHL Custom JS
+_OUTBOUND_VOICE_CACHE: dict[str, tuple[bytes, str, float]] = {}
+_VOICE_CACHE_TTL_SECONDS = 180
+_MAX_VOICE_BYTES = 10 * 1024 * 1024
 
 
 def _prune_dedup_caches(now: float) -> None:
@@ -420,6 +427,133 @@ async def proxy_inbound_media(
     if disposition:
         headers["Content-Disposition"] = disposition
     return Response(content=content, media_type=content_type, headers=headers)
+
+
+def _prune_voice_cache() -> None:
+    now = time.time()
+    expired = [k for k, (_, _, exp) in _OUTBOUND_VOICE_CACHE.items() if exp <= now]
+    for k in expired:
+        _OUTBOUND_VOICE_CACHE.pop(k, None)
+    while len(_OUTBOUND_VOICE_CACHE) > 30:
+        oldest = next(iter(_OUTBOUND_VOICE_CACHE))
+        _OUTBOUND_VOICE_CACHE.pop(oldest, None)
+
+
+def _voice_cors_headers(request: Request) -> dict[str, str]:
+    origin = request.headers.get("origin") or "*"
+    return {
+        "Access-Control-Allow-Origin": origin,
+        "Access-Control-Allow-Methods": "POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    }
+
+
+@router.options("/voice-note")
+async def voice_note_preflight(request: Request):
+    return Response(status_code=204, headers=_voice_cors_headers(request))
+
+
+@router.post("/voice-note")
+async def send_voice_note_from_ghl(
+    request: Request,
+    locationId: str = Form(...),
+    contactId: Optional[str] = Form(default=None),
+    conversationId: Optional[str] = Form(default=None),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    """Receive a browser-recorded voice note from GHL Custom JS and send as WhatsApp PTT."""
+    cors = _voice_cors_headers(request)
+    location = db.query(GHLLocation).filter(GHLLocation.location_id == locationId.strip()).first()
+    if not location:
+        return JSONResponse(status_code=404, content={"detail": "Location not registered."}, headers=cors)
+    if not is_subscription_valid(location):
+        return JSONResponse(status_code=403, content={"detail": "Subscription expired or suspended."}, headers=cors)
+
+    raw_bytes = await file.read()
+    if not raw_bytes or len(raw_bytes) > _MAX_VOICE_BYTES:
+        return JSONResponse(status_code=400, content={"detail": "Empty or >10MB voice note."}, headers=cors)
+
+    ghl = GHLClient()
+    resolved_contact_id = (contactId or "").strip() or None
+    if not resolved_contact_id and conversationId:
+        try:
+            conv = await ghl.get_conversation(db, location, conversationId.strip())
+            resolved_contact_id = conv.get("contactId")
+        except GHLAPIError as exc:
+            return JSONResponse(status_code=502, content={"detail": f"Failed to resolve conversation: {exc}"}, headers=cors)
+
+    if not resolved_contact_id:
+        return JSONResponse(status_code=400, content={"detail": "Could not resolve contactId."}, headers=cors)
+
+    try:
+        contact = await ghl.get_contact(db, location, resolved_contact_id)
+        phone = contact.get("phone")
+    except GHLAPIError as exc:
+        return JSONResponse(status_code=502, content={"detail": f"Failed to fetch contact phone: {exc}"}, headers=cors)
+
+    if not phone:
+        return JSONResponse(status_code=400, content={"detail": "Contact has no phone number."}, headers=cors)
+
+    _prune_voice_cache()
+    voice_id = secrets.token_hex(16)
+    content_type = (file.content_type or "audio/ogg").split(";")[0].strip()
+    exp = int(time.time()) + _VOICE_CACHE_TTL_SECONDS
+    _OUTBOUND_VOICE_CACHE[voice_id] = (raw_bytes, content_type, float(exp))
+
+    sig = _sign_media_token(f"voice:{voice_id}", exp)
+    voice_url = f"{get_settings().normalized_base_url}/webhooks/voice/{voice_id}?exp={exp}&sig={sig}"
+
+    target_instance = _resolve_outbound_instance(db, location, contact_id=resolved_contact_id)
+    target_recipient = _resolve_lid_recipient(db, target_instance, phone, resolved_contact_id)
+
+    try:
+        await EvolutionClient().send_media(
+            instance_name=target_instance,
+            number=target_recipient,
+            media_url=voice_url,
+            mediatype="audio",
+        )
+    except EvolutionAPIError as exc:
+        return JSONResponse(status_code=502, content={"detail": f"WhatsApp send failed: {exc}"}, headers=cors)
+
+    try:
+        logged = await ghl.log_outbound_message(
+            db,
+            location,
+            contact_id=resolved_contact_id,
+            message="[Voice Note]",
+            attachments=[voice_url],
+        )
+        msg_id = logged.get("messageId") or logged.get("id") or (logged.get("message") or {}).get("id")
+        now_mono = time.monotonic()
+        if msg_id:
+            _RECENT_LOGGED_MSG_IDS[str(msg_id)] = now_mono
+        _RECENT_LOGGED_FINGERPRINTS[(location.location_id, resolved_contact_id, "[Voice Note]")] = now_mono
+    except GHLAPIError as exc:
+        logger.warning("Voice note sent to WhatsApp but failed to log in GHL: %s", exc)
+
+    return JSONResponse(status_code=200, content={"status": "sent"}, headers=cors)
+
+
+@router.get("/voice/{voice_id}")
+async def serve_outbound_voice_note(
+    voice_id: str,
+    exp: int = Query(...),
+    sig: str = Query(...),
+):
+    """Serve short-lived signed outbound voice note to wa-engine and GHL."""
+    if exp < int(time.time()):
+        raise HTTPException(status_code=410, detail="Voice note expired.")
+    expected = _sign_media_token(f"voice:{voice_id}", exp)
+    if not hmac.compare_digest(sig, expected):
+        raise HTTPException(status_code=403, detail="Invalid signature.")
+    _prune_voice_cache()
+    item = _OUTBOUND_VOICE_CACHE.get(voice_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Voice note not found.")
+    raw_bytes, content_type, _ = item
+    return Response(content=raw_bytes, media_type=content_type)
 
 
 def _save_contact_route(

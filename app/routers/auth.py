@@ -1,13 +1,15 @@
 from datetime import datetime, timedelta, timezone
 import logging
+from typing import Optional
 from urllib.parse import urlencode
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
 from app.models import GHLLocation
+from app.routers.customer import CUSTOMER_COOKIE, get_customer_id_from_cookie
 from app.services.evolution import EvolutionAPIError, EvolutionClient
 from app.services.ghl import GHLAPIError, GHLClient
 from app.services.subscription import get_or_create_platform_settings
@@ -51,6 +53,7 @@ async def install_app():
 @router.get("/callback")
 async def oauth_callback(
     code: str = Query(...),
+    cust_cookie: Optional[str] = Cookie(default=None, alias=CUSTOMER_COOKIE),
     db: Session = Depends(get_db),
 ):
     """
@@ -77,6 +80,7 @@ async def oauth_callback(
     expires_in = int(token_data.get("expires_in", 86400))
     expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
 
+    customer_id = get_customer_id_from_cookie(cust_cookie)
     location = db.query(GHLLocation).filter(GHLLocation.location_id == location_id).first()
     if location:
         location.access_token = token_data["access_token"]
@@ -84,12 +88,15 @@ async def oauth_callback(
         location.token_expires_at = expires_at
         location.company_id = token_data.get("companyId", location.company_id)
         location.instance_name = instance_name
+        if customer_id and not location.customer_id:
+            location.customer_id = customer_id
     else:
         ps = get_or_create_platform_settings(db)
         trial_days = max(1, int(ps.trial_days or 7))
         location = GHLLocation(
             location_id=location_id,
             company_id=token_data.get("companyId"),
+            customer_id=customer_id,
             access_token=token_data["access_token"],
             refresh_token=token_data["refresh_token"],
             token_expires_at=expires_at,

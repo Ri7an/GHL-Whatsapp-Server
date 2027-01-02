@@ -19,7 +19,7 @@ from app.services.redis_lid import (
     lookup_lid_by_phone_in_redis,
     lookup_phone_by_lid_in_redis,
 )
-from app.services.subscription import is_subscription_valid
+from app.services.subscription import get_plan_capabilities, is_subscription_valid
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/webhooks", tags=["Webhooks"])
@@ -236,12 +236,15 @@ async def evolution_instance_webhook(
         if not is_subscription_valid(ghl_location):
             return {"status": "ignored", "reason": "subscription expired or suspended"}
 
+        caps = get_plan_capabilities(ghl_location)
         messages = data if isinstance(data, list) else [data]
         ghl = GHLClient()
-        allow_groups = bool(ghl_number.allow_groups) if ghl_number else False
-        custom_tags = [
-            t.strip() for t in (ghl_number.default_tags if ghl_number else "").split(",") if t.strip()
-        ]
+        allow_groups = bool(ghl_number.allow_groups) if (ghl_number and caps["allow_groups"]) else False
+        custom_tags = (
+            [t.strip() for t in (ghl_number.default_tags if ghl_number else "").split(",") if t.strip()]
+            if caps["allow_auto_tags"]
+            else []
+        )
         processed = 0
 
         for msg in messages:
@@ -312,7 +315,7 @@ async def evolution_instance_webhook(
 
                 if is_lid_only and not is_group:
                     _save_lid_mapping(db, instance_name, remote_jid.split("@")[0], remote_jid, contact_id)
-                if not is_group and contact_id:
+                if not is_group and contact_id and caps["allow_smart_routing"]:
                     _save_contact_route(db, ghl_location.location_id, contact_id, instance_name)
                 processed += 1
             except GHLAPIError as exc:
@@ -377,7 +380,7 @@ def _resolve_outbound_instance(
             raise HTTPException(status_code=400, detail=f"Sender number '{raw_from}' is not connected ({matched.wa_status}).")
         return matched.instance_name
 
-    if contact_id:
+    if contact_id and get_plan_capabilities(location)["allow_smart_routing"]:
         route = (
             db.query(ContactRoute)
             .filter(ContactRoute.location_id == location_id, ContactRoute.ghl_contact_id == contact_id)

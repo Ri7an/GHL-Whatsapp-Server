@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
-from app.models import GHLLocation, GHLNumber
+from app.models import CustomerUser, GHLLocation, GHLNumber
 from app.services.error_log import clear_errors, get_errors
 from app.services.evolution import EvolutionClient
 from app.services.subscription import get_or_create_platform_settings
@@ -95,12 +95,14 @@ def admin_logout(response: Response):
 def admin_overview(db: Session = Depends(get_db)):
     ghl_locations = db.query(GHLLocation).order_by(GHLLocation.id.desc()).all()
     ghl_numbers = db.query(GHLNumber).all()
+    customers = {c.id: c for c in db.query(CustomerUser).all()}
     open_ghl_nums = sum(1 for n in ghl_numbers if n.wa_status == "open")
 
     return {
         "stats": {
             "ghl_locations_count": len(ghl_locations),
             "connected_numbers": open_ghl_nums,
+            "customers_count": len(customers),
         },
         "ghl_locations": [
             {
@@ -113,6 +115,15 @@ def admin_overview(db: Session = Depends(get_db)):
                 "plan_name": g.plan_name,
                 "billing_cycle": g.billing_cycle,
                 "subscription_expires_at": g.subscription_expires_at.isoformat() if g.subscription_expires_at else None,
+                "customer": (
+                    {
+                        "name": customers[g.customer_id].name,
+                        "email": customers[g.customer_id].email,
+                        "phone": customers[g.customer_id].phone,
+                    }
+                    if g.customer_id and g.customer_id in customers
+                    else None
+                ),
             }
             for g in ghl_locations
         ],
@@ -193,6 +204,12 @@ class PlatformSettingsRequest(BaseModel):
     kashier_merchant_id: str = ""
     kashier_api_key: str = ""
     kashier_mode: str = "test"
+    smtp_enabled: bool = False
+    smtp_host: str = ""
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
     trial_days: int = Field(default=7, ge=1, le=90)
     starter_price: int = Field(default=1000, ge=1)
     growth_price: int = Field(default=2000, ge=1)
@@ -213,6 +230,12 @@ def get_platform_settings(db: Session = Depends(get_db)):
         "kashier_merchant_id": ps.kashier_merchant_id,
         "kashier_api_key": ps.kashier_api_key,
         "kashier_mode": ps.kashier_mode,
+        "smtp_enabled": ps.smtp_enabled,
+        "smtp_host": ps.smtp_host,
+        "smtp_port": ps.smtp_port,
+        "smtp_user": ps.smtp_user,
+        "smtp_password": ps.smtp_password,
+        "smtp_from_email": ps.smtp_from_email,
         "trial_days": ps.trial_days,
         "starter_price": ps.starter_price,
         "growth_price": ps.growth_price,
@@ -233,6 +256,12 @@ def update_platform_settings(body: PlatformSettingsRequest, db: Session = Depend
     ps.kashier_merchant_id = body.kashier_merchant_id.strip()
     ps.kashier_api_key = body.kashier_api_key.strip()
     ps.kashier_mode = body.kashier_mode.strip().lower() if body.kashier_mode.strip().lower() in ("test", "live") else "test"
+    ps.smtp_enabled = body.smtp_enabled
+    ps.smtp_host = body.smtp_host.strip()
+    ps.smtp_port = body.smtp_port
+    ps.smtp_user = body.smtp_user.strip()
+    ps.smtp_password = body.smtp_password
+    ps.smtp_from_email = body.smtp_from_email.strip()
     ps.trial_days = body.trial_days
     ps.starter_price = body.starter_price
     ps.growth_price = body.growth_price

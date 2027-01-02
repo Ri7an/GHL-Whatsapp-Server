@@ -17,6 +17,7 @@ from app.services.evolution import (
 )
 from app.services.subscription import (
     get_or_create_platform_settings,
+    get_plan_capabilities,
     get_plans_catalog,
     is_subscription_valid,
 )
@@ -159,6 +160,7 @@ async def get_portal_state(location_id: str, db: Session = Depends(get_db)):
         "subscription_expires_at": location.subscription_expires_at.isoformat() if location.subscription_expires_at else None,
         "days_remaining": days_remaining,
         "is_expired": is_expired,
+        "capabilities": get_plan_capabilities(location),
         "numbers": [
             {
                 "id": n.id,
@@ -247,11 +249,18 @@ def update_portal_number(
     if not num:
         raise HTTPException(status_code=404, detail="Number not found.")
 
+    location = db.query(GHLLocation).filter(GHLLocation.location_id == location_id).first()
+    caps = get_plan_capabilities(location) if location else {"allow_auto_tags": True, "allow_groups": True}
+
     if body.label is not None:
         num.label = body.label.strip()[:64] or num.label
     if body.default_tags is not None:
+        if body.default_tags.strip() and not caps["allow_auto_tags"]:
+            raise HTTPException(status_code=403, detail="Auto-Tags require the Growth or Agency plan.")
         num.default_tags = body.default_tags.strip()
     if body.allow_groups is not None:
+        if body.allow_groups and not caps["allow_groups"]:
+            raise HTTPException(status_code=403, detail="WhatsApp Group sync requires the Growth or Agency plan.")
         num.allow_groups = body.allow_groups
     db.commit()
     return {"status": "saved", "id": num.id, "default_tags": num.default_tags, "allow_groups": num.allow_groups}

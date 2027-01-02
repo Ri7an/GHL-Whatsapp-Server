@@ -27,6 +27,21 @@ def is_subscription_valid(location: GHLLocation) -> bool:
     return exp > datetime.now(timezone.utc)
 
 
+def get_plan_capabilities(location: GHLLocation) -> dict[str, bool]:
+    """
+    Determine feature gating per plan:
+    - Starter (1 number): 1-on-1 GHL Conversations & Workflows only.
+    - Trial / Growth (3 numbers) / Agency (10 numbers): Auto-Tags, Groups, Smart Multi-Number Routing.
+    """
+    plan = (location.plan_name or "Standard").strip().lower()
+    is_starter = plan == "starter" and (location.max_numbers or 1) <= 1
+    return {
+        "allow_auto_tags": not is_starter,
+        "allow_groups": not is_starter,
+        "allow_smart_routing": not is_starter,
+    }
+
+
 def get_plans_catalog(ps: PlatformSettings) -> list[dict]:
     """Return the available paid plans configured in PlatformSettings."""
     currency = (ps.paymob_currency or "EGP").upper()
@@ -41,9 +56,8 @@ def get_plans_catalog(ps: PlatformSettings) -> list[dict]:
             "features": [
                 "1 WhatsApp Number (Instant QR)",
                 "No Templates or Meta Approval Needed",
-                "Unlimited Two-Way Messaging",
-                "Auto-Apply Contact Tags",
-                "GHL Conversations & Workflows Sync",
+                "Unlimited Two-Way GHL Conversations",
+                "Send Automated Messages via GHL Workflows",
             ],
         },
         {
@@ -55,10 +69,10 @@ def get_plans_catalog(ps: PlatformSettings) -> list[dict]:
             "days": 30,
             "features": [
                 "Up to 3 WhatsApp Numbers",
-                "No Templates or Meta Approval Needed",
+                "Per-Number Auto-Tags (Sales, Support, VIP)",
                 "WhatsApp Group Messaging Sync",
                 "Smart Multi-Number Reply Routing",
-                "Per-Number Custom Auto-Tags",
+                "No Templates or Meta Approval Needed",
             ],
         },
         {
@@ -70,10 +84,10 @@ def get_plans_catalog(ps: PlatformSettings) -> list[dict]:
             "days": 30,
             "features": [
                 "Up to 10 WhatsApp Numbers",
-                "Everything in Growth + Groups",
-                "Custom Sender Selection in Workflows",
+                "Everything in Growth + Groups & Auto-Tags",
+                "Multi-Department Team Routing",
                 "No Templates or Meta Approval Needed",
-                "Priority Support & High Volume",
+                "Priority Support & High-Scale Setup",
             ],
         },
     ]

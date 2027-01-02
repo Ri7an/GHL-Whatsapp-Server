@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Verify Email — {{ app_name }}</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; min-height: 100vh; background: #070b14; color: #f8fafc; display: flex; align-items: center; justify-content: center; padding: 20px; }
+    .card { background: #0f172a; border: 1px solid #263248; border-radius: 16px; padding: 28px; width: 100%; max-width: 400px; text-align: center; }
+    h1 { margin: 0 0 8px; font-size: 22px; }
+    .muted { color: #94a3b8; font-size: 13px; margin: 0 0 18px; }
+    input { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #263248; background: #070b14; color: #f8fafc; font-size: 22px; text-align: center; letter-spacing: 6px; font-weight: 700; }
+    .btn { width: 100%; margin-top: 16px; padding: 11px; border-radius: 10px; border: none; background: #22c55e; color: #052e16; font-weight: 700; font-size: 14px; cursor: pointer; }
+    .btn-link { background: transparent; color: #94a3b8; border: none; margin-top: 12px; cursor: pointer; font-size: 13px; text-decoration: underline; }
+    .msg { font-size: 13px; margin-top: 10px; min-height: 18px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Verify Your Email</h1>
+    <p class="muted">We sent a 6-digit verification code to <strong>{{ email }}</strong></p>
+
+    <input type="text" id="otp" maxlength="6" placeholder="000000" onkeydown="if(event.key==='Enter') verifyOtp()" />
+    <button class="btn" onclick="verifyOtp()">Verify &amp; Activate Trial</button>
+    <button class="btn-link" onclick="resendOtp()">Resend Code</button>
+    <div id="msg" class="msg"></div>
+  </div>
+
+  <script>
+    const email = "{{ email }}";
+    async function verifyOtp() {
+      const msg = document.getElementById("msg");
+      msg.style.color = "#f87171";
+      msg.textContent = "";
+      try {
+        const res = await fetch("/api/customer/verify-otp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, otp_code: document.getElementById("otp").value }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || "Verification failed");
+        location.href = data.redirect || "/app";
+      } catch (e) {
+        msg.textContent = e.message;
+      }
+    }
+    async function resendOtp() {
+      const msg = document.getElementById("msg");
+      msg.style.color = "#4ade80";
+      msg.textContent = "Sending...";
+      const res = await fetch("/api/customer/resend-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        msg.style.color = "#f87171";
+        msg.textContent = data.detail || "Failed to resend";
+      } else {
+        msg.textContent = "New code sent! Check your inbox.";
+      }
+    }
+  </script>
+</body>
+</html>

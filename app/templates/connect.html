@@ -97,6 +97,10 @@
           This account's trial or subscription has expired (or is paused). Choose a plan below to activate immediately.
         </div>
 
+        <div style="margin-top:12px;padding:10px 14px;border-radius:8px;background:#fef3c7;color:#92400e;font-size:12px;">
+          <strong>Fair-Use Notice:</strong> This connects via WhatsApp Web (not official Meta API). Avoid unsolicited bulk spam to keep your number safe.
+        </div>
+
         <div id="upgrade-box" style="display:none;margin-top:16px;padding-top:14px;border-top:1px solid #e5e7eb;">
           <h2 style="margin:0 0 8px;font-size:15px;">Upgrade / Renew Subscription</h2>
           <div id="billing-plans" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;"></div>
@@ -159,6 +163,7 @@
         addBtn.title = "Limit reached. Upgrade plan to add more numbers.";
       }
 
+      const caps = portalData.capabilities || { allow_auto_tags: true, allow_groups: true };
       const container = document.getElementById("numbers-list");
       container.innerHTML = portalData.numbers.map(n => `
         <div class="card">
@@ -177,16 +182,16 @@
           </div>
 
           <div class="num-card">
-            <label>Auto-Apply Tags to Incoming Contacts (comma-separated)</label>
-            <input type="text" id="tags-${n.id}" value="${esc(n.default_tags || '')}" placeholder="e.g. whatsapp, sales-line, vip" />
+            <label>Auto-Apply Tags to Incoming Contacts (comma-separated) ${caps.allow_auto_tags ? '' : '<span style="color:#d97706;">(Growth/Agency Plan)</span>'}</label>
+            <input type="text" id="tags-${n.id}" value="${esc(n.default_tags || '')}" ${caps.allow_auto_tags ? '' : 'disabled'} placeholder="e.g. whatsapp, sales-line, vip" />
 
             <div class="toggle-row">
-              <input type="checkbox" id="groups-${n.id}" ${n.allow_groups ? 'checked' : ''} />
-              <label for="groups-${n.id}" style="margin:0;cursor:pointer;">Read WhatsApp Group Messages (forwards group messages into GHL)</label>
+              <input type="checkbox" id="groups-${n.id}" ${n.allow_groups ? 'checked' : ''} ${caps.allow_groups ? '' : 'disabled'} />
+              <label for="groups-${n.id}" style="margin:0;cursor:pointer;">Read WhatsApp Group Messages ${caps.allow_groups ? '' : '<span style="color:#d97706;">(Growth/Agency Plan)</span>'}</label>
             </div>
 
             <div style="margin-top:12px;">
-              <button class="btn btn-secondary" onclick="saveSettings(${n.id})">Save Options</button>
+              <button class="btn btn-secondary" onclick="saveSettings(${n.id})" ${(!caps.allow_auto_tags && !caps.allow_groups) ? 'disabled' : ''}>Save Options</button>
               <span id="saved-${n.id}" style="font-size:12px;color:#16a34a;margin-left:8px;"></span>
             </div>
           </div>

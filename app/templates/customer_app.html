@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Account — {{ app_name }}</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; min-height: 100vh; background: #070b14; color: #f8fafc; }
+    header { background: #0f172a; border-bottom: 1px solid #263248; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+    .container { max-width: 900px; margin: 0 auto; padding: 28px 20px; }
+    .card { background: #0f172a; border: 1px solid #263248; border-radius: 14px; padding: 22px; margin-bottom: 18px; }
+    .between { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .btn { display: inline-flex; align-items: center; padding: 9px 16px; border-radius: 8px; border: none; font-size: 13px; font-weight: 700; cursor: pointer; text-decoration: none; }
+    .btn-primary { background: #22c55e; color: #052e16; }
+    .btn-outline { background: #1e293b; color: #f8fafc; }
+    .muted { color: #94a3b8; font-size: 13px; }
+    .loc-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px; border-radius: 10px; background: #1e293b; margin-top: 10px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <div style="font-weight:800;">{{ app_name }}</div>
+    <div style="display:flex;align-items:center;gap:12px;">
+      <span class="muted">{{ customer.email }}</span>
+      <button class="btn btn-outline" onclick="logout()">Log Out</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="card">
+      <div class="between">
+        <div>
+          <h2 style="margin:0 0 4px;">Welcome, {{ customer.name }}</h2>
+          <div class="muted">Phone: {{ customer.phone }}</div>
+        </div>
+        <a class="btn btn-primary" href="/auth/install">+ Connect GoHighLevel Sub-account</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 8px;">Your Connected Sub-accounts</h3>
+      {% if locations %}
+        {% for loc in locations %}
+          <div class="loc-row">
+            <div>
+              <strong>{{ loc.location_id }}</strong>
+              <span class="muted" style="margin-left:10px;">Plan: <strong>{{ loc.plan_name }}</strong> · Max #: {{ loc.max_numbers }}</span>
+            </div>
+            <a class="btn btn-primary" href="/connect?locationId={{ loc.location_id }}">Manage Numbers, Tags &amp; Billing</a>
+          </div>
+        {% endfor %}
+      {% else %}
+        <p class="muted">No GoHighLevel sub-account connected yet. Click <strong>"+ Connect GoHighLevel Sub-account"</strong> above to start your {{ trial_days }}-day free trial!</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <script>
+    async function logout() {
+      await fetch("/api/customer/logout", { method: "POST" });
+      location.href = "/login";
+    }
+  </script>
+</body>
+</html>

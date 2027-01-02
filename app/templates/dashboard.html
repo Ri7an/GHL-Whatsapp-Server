@@ -155,6 +155,38 @@
             </div>
           </div>
 
+          <h2 style="margin-top:24px;">Email / SMTP Settings (Signup OTP)</h2>
+          <p class="muted">When enabled, new customers must verify a 6-digit email OTP before starting their trial.</p>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:10px;">
+            <div>
+              <label>SMTP OTP Status</label>
+              <select id="smtp-enabled" style="width:100%;padding:9px 12px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;">
+                <option value="false">Disabled</option>
+                <option value="true">Enabled</option>
+              </select>
+            </div>
+            <div>
+              <label>SMTP Host</label>
+              <input type="text" id="smtp-host" placeholder="smtp.gmail.com" />
+            </div>
+            <div>
+              <label>SMTP Port</label>
+              <input type="number" id="smtp-port" value="587" />
+            </div>
+            <div>
+              <label>SMTP Username</label>
+              <input type="text" id="smtp-user" placeholder="noreply@yourdomain.com" />
+            </div>
+            <div>
+              <label>SMTP Password</label>
+              <input type="password" id="smtp-password" placeholder="App Password" />
+            </div>
+            <div>
+              <label>From Email</label>
+              <input type="text" id="smtp-from" placeholder="WhatsApp Bridge <noreply@yourdomain.com>" />
+            </div>
+          </div>
+
           <h2 style="margin-top:22px;">Trial &amp; Monthly Plan Pricing</h2>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;">
             <div>
@@ -266,6 +298,12 @@
       document.getElementById("ks-mode").value = s.kashier_mode || "test";
       document.getElementById("ks-merchant-id").value = s.kashier_merchant_id || "";
       document.getElementById("ks-api-key").value = s.kashier_api_key || "";
+      document.getElementById("smtp-enabled").value = s.smtp_enabled ? "true" : "false";
+      document.getElementById("smtp-host").value = s.smtp_host || "";
+      document.getElementById("smtp-port").value = s.smtp_port || 587;
+      document.getElementById("smtp-user").value = s.smtp_user || "";
+      document.getElementById("smtp-password").value = s.smtp_password || "";
+      document.getElementById("smtp-from").value = s.smtp_from_email || "";
       document.getElementById("pm-webhook-url").textContent = `${location.origin}/webhooks/paymob`;
       document.getElementById("pm-return-url").textContent = `${location.origin}/billing/paymob/return`;
     }
@@ -281,6 +319,12 @@
         kashier_mode: document.getElementById("ks-mode").value,
         kashier_merchant_id: document.getElementById("ks-merchant-id").value.trim(),
         kashier_api_key: document.getElementById("ks-api-key").value.trim(),
+        smtp_enabled: document.getElementById("smtp-enabled").value === "true",
+        smtp_host: document.getElementById("smtp-host").value.trim(),
+        smtp_port: parseInt(document.getElementById("smtp-port").value, 10) || 587,
+        smtp_user: document.getElementById("smtp-user").value.trim(),
+        smtp_password: document.getElementById("smtp-password").value,
+        smtp_from_email: document.getElementById("smtp-from").value.trim(),
         trial_days: parseInt(document.getElementById("pm-trial-days").value, 10) || 7,
         starter_price: parseInt(document.getElementById("pm-starter-price").value, 10) || 1000,
         growth_price: parseInt(document.getElementById("pm-growth-price").value, 10) || 2000,
@@ -294,6 +338,7 @@
       if (!OVERVIEW.ghl_locations.length) { box.innerHTML = `<p class="muted">No GoHighLevel sub-accounts installed yet.</p>`; return; }
       box.innerHTML = OVERVIEW.ghl_locations.map(g => {
         const expTxt = g.subscription_expires_at ? new Date(g.subscription_expires_at).toLocaleDateString() : "No expiry";
+        const custTxt = g.customer ? `<div class="muted" style="margin-top:4px;">Customer: <strong>${esc(g.customer.name)}</strong> · ${esc(g.customer.email)} · ${esc(g.customer.phone)}</div>` : "";
         return `
         <div class="instance-row">
           <div>
@@ -303,6 +348,7 @@
             <span class="muted">Plan: <strong>${esc(g.plan_name || 'Standard')}</strong></span>
             <span class="muted">· Max #: <strong>${g.max_numbers || 1}</strong></span>
             <span class="muted">· Renews: <strong>${esc(expTxt)}</strong></span>
+            ${custTxt}
           </div>
           <div class="row">
             <button class="btn btn-sm" onclick="editGhlSub('${esc(g.location_id)}', '${esc(g.plan_name || 'Standard')}')">Plan / +Days</button>

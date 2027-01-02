@@ -76,9 +76,10 @@
       <div class="brand"><span class="brand-dot"></span> {{ app_name }}</div>
       <div class="nav-links">
         <a href="#features">Features</a>
-        <a href="#how-it-works">How it Works</a>
+        <a href="#compare">Cost Savings</a>
         <a href="#pricing">Pricing</a>
-        <a class="btn btn-primary" href="/auth/install" style="padding:8px 16px;">Start {{ trial_days }}-Day Free Trial</a>
+        <a href="/login">Log in</a>
+        <a class="btn btn-primary" href="/signup" style="padding:8px 16px;">Start {{ trial_days }}-Day Free Trial</a>
       </div>
     </div>
   </nav>
@@ -89,8 +90,8 @@
       <h1>Connect Unlimited WhatsApp Numbers to GoHighLevel in 60 Seconds</h1>
       <p>Two-way WhatsApp messaging inside GoHighLevel Conversations &amp; Workflows. Scan a QR code, auto-tag leads, route multi-number replies, and automate follow-ups effortlessly.</p>
       <div class="hero-cta">
-        <a class="btn btn-primary" href="/auth/install">Connect GoHighLevel &amp; Start Free Trial</a>
-        <a class="btn btn-outline" href="#pricing">View Pricing</a>
+        <a class="btn btn-primary" href="/signup">Create Account &amp; Start {{ trial_days }}-Day Free Trial</a>
+        <a class="btn btn-outline" href="#compare">See How Much You Save</a>
       </div>
     </div>
   </section>
@@ -121,7 +122,42 @@
     </div>
   </section>
 
-  <section class="section" id="how-it-works" style="background:rgba(15,23,42,0.45);">
+  <section class="section" id="compare" style="background:rgba(15,23,42,0.45);">
+    <div class="container">
+      <div class="section-title">
+        <h2>Stop Paying Per-Template Fees to Meta</h2>
+        <p>Official WhatsApp Cloud API charges per marketing/utility template. Look at the math:</p>
+      </div>
+      <div class="grid-3">
+        <div class="card">
+          <h3>Official Meta API</h3>
+          <div class="price-tag" style="color:#f87171;">3–5.5 EGP <span>/ message</span></div>
+          <ul class="feat-list">
+            <li>200–350 marketing messages = <strong>1,000+ EGP</strong></li>
+            <li>1,000 messages = <strong>5,000+ EGP / mo</strong></li>
+            <li>Strict template approvals &amp; delays</li>
+          </ul>
+        </div>
+        <div class="card featured">
+          <h3>{{ app_name }}</h3>
+          <div class="price-tag" style="color:#4ade80;">1,000 EGP <span>/ month flat</span></div>
+          <ul class="feat-list">
+            <li>Unlimited two-way &amp; workflow messages</li>
+            <li>Zero per-message or template fees</li>
+            <li>Instant QR link in 60 seconds</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Fair-Use Policy</h3>
+          <p style="margin-top:10px;line-height:1.65;">
+            Because this integration connects your real WhatsApp number via WhatsApp Web (not the official Meta Cloud API), avoid sending unsolicited bulk spam or rapid cold blasts so WhatsApp does not restrict or ban your number.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="how-it-works">
     <div class="container">
       <div class="section-title">
         <h2>How It Works</h2>
@@ -162,7 +198,7 @@
               {% endfor %}
             </ul>
           </div>
-          <a class="btn {% if plan.key == 'growth' %}btn-primary{% else %}btn-outline{% endif %}" href="/auth/install" style="width:100%;">
+          <a class="btn {% if plan.key == 'growth' %}btn-primary{% else %}btn-outline{% endif %}" href="/signup" style="width:100%;">
             Start {{ trial_days }}-Day Free Trial
           </a>
         </div>

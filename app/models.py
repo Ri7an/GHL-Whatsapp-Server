@@ -16,6 +16,7 @@ class GHLLocation(Base):
     id = Column(Integer, primary_key=True, index=True)
     location_id = Column(String(128), unique=True, index=True, nullable=False)
     company_id = Column(String(128), nullable=True)
+    customer_id = Column(Integer, index=True, nullable=True)
 
     access_token = Column(Text, nullable=False)
     refresh_token = Column(Text, nullable=False)
@@ -98,9 +99,32 @@ class PlatformSettings(Base):
     kashier_api_key = Column(String(256), default="", nullable=False)
     kashier_mode = Column(String(16), default="test", nullable=False)
 
+    smtp_enabled = Column(Boolean, default=False, nullable=False)
+    smtp_host = Column(String(160), default="", nullable=False)
+    smtp_port = Column(Integer, default=587, nullable=False)
+    smtp_user = Column(String(160), default="", nullable=False)
+    smtp_password = Column(String(256), default="", nullable=False)
+    smtp_from_email = Column(String(160), default="", nullable=False)
+
     trial_days = Column(Integer, default=7, nullable=False)
     starter_price = Column(Integer, default=1000, nullable=False)
     growth_price = Column(Integer, default=2000, nullable=False)
     agency_price = Column(Integer, default=3000, nullable=False)
 
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class CustomerUser(Base):
+    """Registered SaaS customer account (with email OTP verification)."""
+
+    __tablename__ = "customer_users"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(120), nullable=False)
+    email = Column(String(180), unique=True, index=True, nullable=False)
+    phone = Column(String(64), nullable=False)
+    password_hash = Column(String(256), nullable=False)
+    is_verified = Column(Boolean, default=False, nullable=False)
+    otp_code = Column(String(16), nullable=True)
+    otp_expires_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)

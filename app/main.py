@@ -7,7 +7,7 @@ from sqlalchemy import text
 
 from app.config import get_settings
 from app.database import Base, SessionLocal, engine
-from app.routers import admin, auth, billing, portal, webhooks
+from app.routers import admin, auth, billing, customer, portal, webhooks
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 
@@ -40,10 +40,17 @@ def _run_safe_migrations() -> None:
             conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN IF NOT EXISTS plan_name VARCHAR(64) NOT NULL DEFAULT 'Standard'"))
             conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN IF NOT EXISTS billing_cycle VARCHAR(32) NOT NULL DEFAULT 'monthly'"))
             conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN IF NOT EXISTS subscription_expires_at TIMESTAMPTZ"))
+            conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN IF NOT EXISTS customer_id INTEGER"))
             conn.execute(text("ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS kashier_enabled BOOLEAN NOT NULL DEFAULT FALSE"))
             conn.execute(text("ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS kashier_merchant_id VARCHAR(128) NOT NULL DEFAULT ''"))
             conn.execute(text("ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS kashier_api_key VARCHAR(256) NOT NULL DEFAULT ''"))
             conn.execute(text("ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS kashier_mode VARCHAR(16) NOT NULL DEFAULT 'test'"))
+            conn.execute(text("ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS smtp_enabled BOOLEAN NOT NULL DEFAULT FALSE"))
+            conn.execute(text("ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS smtp_host VARCHAR(160) NOT NULL DEFAULT ''"))
+            conn.execute(text("ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS smtp_port INTEGER NOT NULL DEFAULT 587"))
+            conn.execute(text("ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS smtp_user VARCHAR(160) NOT NULL DEFAULT ''"))
+            conn.execute(text("ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS smtp_password VARCHAR(256) NOT NULL DEFAULT ''"))
+            conn.execute(text("ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS smtp_from_email VARCHAR(160) NOT NULL DEFAULT ''"))
 
 
 settings = get_settings()
@@ -54,6 +61,7 @@ app.include_router(webhooks.router)
 app.include_router(portal.router)
 app.include_router(admin.router)
 app.include_router(billing.router)
+app.include_router(customer.router)
 
 
 @app.get("/health")

@@ -96,6 +96,7 @@ class GHLClient:
         method: str,
         path: str,
         json: Optional[dict[str, Any]] = None,
+        suppress_error_log: bool = False,
     ) -> dict[str, Any]:
         token = await self.get_valid_access_token(db, location)
         headers = {
@@ -115,13 +116,14 @@ class GHLClient:
                 resp = await client.request(method, f"{self.base_url}{path}", headers=headers, json=json)
 
         if resp.status_code >= 400:
-            logger.error("GHL API error %s %s -> %s: %s", method, path, resp.status_code, resp.text)
-            record_error(
-                "ghl",
-                f"{method} {path}: {resp.text}",
-                instance_name=location.instance_name,
-                status_code=resp.status_code,
-            )
+            if not suppress_error_log:
+                logger.error("GHL API error %s %s -> %s: %s", method, path, resp.status_code, resp.text)
+                record_error(
+                    "ghl",
+                    f"{method} {path}: {resp.text}",
+                    instance_name=location.instance_name,
+                    status_code=resp.status_code,
+                )
             raise GHLAPIError(f"GHL API {resp.status_code}: {resp.text}")
         return resp.json() if resp.text else {}
 
@@ -212,9 +214,12 @@ class GHLClient:
         message: str,
         attachments: Optional[list[str]] = None,
     ) -> dict[str, Any]:
-        """Push an incoming WhatsApp message into GHL Conversations as Custom/SMS Provider."""
+        """Push an incoming WhatsApp message into GHL Conversations as SMS/Custom Provider."""
+        primary_type = (self.settings.ghl_conversation_provider_type or "SMS").strip() or "SMS"
+        fallback_type = "Custom" if primary_type == "SMS" else "SMS"
+
         payload: dict[str, Any] = {
-            "type": "Custom",
+            "type": primary_type,
             "direction": "inbound",
             "contactId": contact_id,
             "conversationProviderId": self.settings.ghl_conversation_provider_id,
@@ -230,11 +235,11 @@ class GHLClient:
                 "POST",
                 "/conversations/messages/inbound",
                 json=payload,
+                suppress_error_log=True,
             )
         except GHLAPIError as exc:
-            # If the GHL Marketplace provider was created with Type=SMS, retry with type="SMS"
             if "400" in str(exc) or "422" in str(exc):
-                payload["type"] = "SMS"
+                payload["type"] = fallback_type
                 return await self._authed_request(
                     db,
                     location,
@@ -242,4 +247,9 @@ class GHLClient:
                     "/conversations/messages/inbound",
                     json=payload,
                 )
+            record_error(
+                "ghl",
+                f"POST /conversations/messages/inbound: {exc}",
+                instance_name=location.instance_name,
+            )
             raise

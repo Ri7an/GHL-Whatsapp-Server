@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     ghl_client_id: str = ""
     ghl_client_secret: str = ""
     ghl_conversation_provider_id: str = ""
+    ghl_conversation_provider_type: str = "SMS"
     ghl_api_base_url: str = "https://services.leadconnectorhq.com"
     ghl_api_version: str = "2021-07-28"
 

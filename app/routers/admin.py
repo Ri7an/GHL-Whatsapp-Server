@@ -2,7 +2,7 @@ import hashlib
 import hmac
 import time
 from typing import Optional
-from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -16,6 +16,7 @@ from app.services.evolution import (
     extract_owner_phone,
     extract_qr_base64,
 )
+from app.services.security import check_rate_limit, decrypt_secret, encrypt_secret, get_client_ip
 from app.services.subscription import get_or_create_platform_settings
 
 router = APIRouter(prefix="/v1/admin", tags=["GHL Admin"])
@@ -72,7 +73,8 @@ class AdminLoginRequest(BaseModel):
 
 
 @router.post("/login")
-def admin_login(body: AdminLoginRequest, response: Response):
+def admin_login(body: AdminLoginRequest, request: Request, response: Response):
+    check_rate_limit("admin_login", get_client_ip(request), max_attempts=10, window_seconds=60)
     settings = get_settings()
     user_ok = hmac.compare_digest(body.username.strip(), settings.admin_username)
     pass_ok = bool(settings.admin_api_key) and hmac.compare_digest(body.password, settings.admin_api_key)
@@ -84,6 +86,7 @@ def admin_login(body: AdminLoginRequest, response: Response):
         key=SESSION_COOKIE_NAME,
         value=token,
         httponly=True,
+        secure=settings.normalized_base_url.startswith("https://"),
         samesite="lax",
         max_age=SESSION_TTL_SECONDS,
     )
@@ -240,20 +243,20 @@ def get_platform_settings(db: Session = Depends(get_db)):
     ps = get_or_create_platform_settings(db)
     return {
         "paymob_enabled": ps.paymob_enabled,
-        "paymob_api_key": ps.paymob_api_key,
+        "paymob_api_key": decrypt_secret(ps.paymob_api_key),
         "paymob_integration_id": ps.paymob_integration_id,
         "paymob_iframe_id": ps.paymob_iframe_id,
-        "paymob_hmac_secret": ps.paymob_hmac_secret,
+        "paymob_hmac_secret": decrypt_secret(ps.paymob_hmac_secret),
         "paymob_currency": ps.paymob_currency,
         "kashier_enabled": ps.kashier_enabled,
         "kashier_merchant_id": ps.kashier_merchant_id,
-        "kashier_api_key": ps.kashier_api_key,
+        "kashier_api_key": decrypt_secret(ps.kashier_api_key),
         "kashier_mode": ps.kashier_mode,
         "smtp_enabled": ps.smtp_enabled,
         "smtp_host": ps.smtp_host,
         "smtp_port": ps.smtp_port,
         "smtp_user": ps.smtp_user,
-        "smtp_password": ps.smtp_password,
+        "smtp_password": decrypt_secret(ps.smtp_password),
         "smtp_from_email": ps.smtp_from_email,
         "wa_otp_enabled": ps.wa_otp_enabled,
         "trial_days": ps.trial_days,
@@ -267,20 +270,20 @@ def get_platform_settings(db: Session = Depends(get_db)):
 def update_platform_settings(body: PlatformSettingsRequest, db: Session = Depends(get_db)):
     ps = get_or_create_platform_settings(db)
     ps.paymob_enabled = body.paymob_enabled
-    ps.paymob_api_key = body.paymob_api_key.strip()
+    ps.paymob_api_key = encrypt_secret(body.paymob_api_key.strip())
     ps.paymob_integration_id = body.paymob_integration_id.strip()
     ps.paymob_iframe_id = body.paymob_iframe_id.strip()
-    ps.paymob_hmac_secret = body.paymob_hmac_secret.strip()
+    ps.paymob_hmac_secret = encrypt_secret(body.paymob_hmac_secret.strip())
     ps.paymob_currency = (body.paymob_currency.strip() or "EGP").upper()
     ps.kashier_enabled = body.kashier_enabled
     ps.kashier_merchant_id = body.kashier_merchant_id.strip()
-    ps.kashier_api_key = body.kashier_api_key.strip()
+    ps.kashier_api_key = encrypt_secret(body.kashier_api_key.strip())
     ps.kashier_mode = body.kashier_mode.strip().lower() if body.kashier_mode.strip().lower() in ("test", "live") else "test"
     ps.smtp_enabled = body.smtp_enabled
     ps.smtp_host = body.smtp_host.strip()
     ps.smtp_port = body.smtp_port
     ps.smtp_user = body.smtp_user.strip()
-    ps.smtp_password = body.smtp_password
+    ps.smtp_password = encrypt_secret(body.smtp_password)
     ps.smtp_from_email = body.smtp_from_email.strip()
     ps.wa_otp_enabled = body.wa_otp_enabled
     ps.trial_days = body.trial_days

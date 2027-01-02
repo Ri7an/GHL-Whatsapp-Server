@@ -5,6 +5,7 @@ import smtplib
 import ssl
 
 from app.models import PlatformSettings
+from app.services.security import decrypt_secret
 
 logger = logging.getLogger(__name__)
 
@@ -17,20 +18,21 @@ def _send_smtp_sync(ps: PlatformSettings, to_email: str, subject: str, html_body
     msg.set_content(text_body)
     msg.add_alternative(html_body, subtype="html")
 
+    smtp_pass = decrypt_secret(ps.smtp_password)
     port = int(ps.smtp_port or 587)
     if port == 465:
         context = ssl.create_default_context()
         with smtplib.SMTP_SSL(ps.smtp_host, port, context=context, timeout=15) as server:
-            if ps.smtp_user and ps.smtp_password:
-                server.login(ps.smtp_user, ps.smtp_password)
+            if ps.smtp_user and smtp_pass:
+                server.login(ps.smtp_user, smtp_pass)
             server.send_message(msg)
     else:
         with smtplib.SMTP(ps.smtp_host, port, timeout=15) as server:
             server.ehlo()
             server.starttls(context=ssl.create_default_context())
             server.ehlo()
-            if ps.smtp_user and ps.smtp_password:
-                server.login(ps.smtp_user, ps.smtp_password)
+            if ps.smtp_user and smtp_pass:
+                server.login(ps.smtp_user, smtp_pass)
             server.send_message(msg)
 
 

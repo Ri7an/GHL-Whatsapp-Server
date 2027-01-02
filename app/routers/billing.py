@@ -15,6 +15,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.models import GHLLocation
 from app.services.error_log import record_error
+from app.services.security import decrypt_secret
 from app.services.subscription import get_or_create_platform_settings, get_plans_catalog
 
 logger = logging.getLogger(__name__)
@@ -63,7 +64,7 @@ async def create_paymob_checkout(body: CheckoutRequest, db: Session = Depends(ge
         async with httpx.AsyncClient(timeout=20.0) as client:
             auth_resp = await client.post(
                 f"{PAYMOB_BASE}/auth/tokens",
-                json={"api_key": ps.paymob_api_key},
+                json={"api_key": decrypt_secret(ps.paymob_api_key)},
             )
             auth_resp.raise_for_status()
             auth_token = auth_resp.json().get("token")
@@ -176,7 +177,7 @@ async def paymob_processed_webhook(
     obj = payload.get("obj") if isinstance(payload.get("obj"), dict) else payload
     ps = get_or_create_platform_settings(db)
 
-    if ps.paymob_hmac_secret and not _verify_paymob_hmac(obj, hmac_param, ps.paymob_hmac_secret):
+    if ps.paymob_hmac_secret and not _verify_paymob_hmac(obj, hmac_param, decrypt_secret(ps.paymob_hmac_secret)):
         raise HTTPException(status_code=403, detail="Invalid Paymob HMAC signature.")
 
     if not obj.get("success") or obj.get("is_voided") or obj.get("is_refunded"):
@@ -289,7 +290,7 @@ async def create_kashier_checkout(body: CheckoutRequest, db: Session = Depends(g
     mid = ps.kashier_merchant_id.strip()
     path = f"/?payment={mid}.{order_id}.{amount}.{currency}"
     order_hash = hmac.new(
-        ps.kashier_api_key.strip().encode("utf-8"),
+        decrypt_secret(ps.kashier_api_key).strip().encode("utf-8"),
         path.encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
@@ -332,7 +333,7 @@ async def kashier_webhook(request: Request, db: Session = Depends(get_db)):
     ps = get_or_create_platform_settings(db)
 
     sig = request.headers.get("x-kashier-signature") or ""
-    if ps.kashier_api_key and not _verify_kashier_signature(data, sig, ps.kashier_api_key.strip()):
+    if ps.kashier_api_key and not _verify_kashier_signature(data, sig, decrypt_secret(ps.kashier_api_key).strip()):
         raise HTTPException(status_code=403, detail="Invalid Kashier signature.")
 
     status = str(data.get("status") or data.get("paymentStatus") or "").upper()

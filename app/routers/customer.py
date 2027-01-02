@@ -17,6 +17,12 @@ from app.models import CustomerUser, GHLLocation
 from app.services.error_log import record_error
 from app.services.evolution import EvolutionAPIError, EvolutionClient
 from app.services.mailer import send_otp_email
+from app.services.security import (
+    check_rate_limit,
+    clear_otp_failures,
+    get_client_ip,
+    record_otp_failure,
+)
 from app.services.subscription import get_or_create_platform_settings
 
 logger = logging.getLogger(__name__)
@@ -67,10 +73,12 @@ def get_customer_id_from_cookie(token: Optional[str]) -> Optional[int]:
 
 
 def _set_customer_cookie(response: Response, customer_id: int) -> None:
+    is_https = get_settings().normalized_base_url.startswith("https://")
     response.set_cookie(
         key=CUSTOMER_COOKIE,
         value=_sign_customer_token(customer_id),
         httponly=True,
+        secure=is_https,
         samesite="lax",
         max_age=CUSTOMER_TTL,
     )
@@ -149,7 +157,8 @@ class SignupRequest(BaseModel):
 
 
 @router.post("/api/customer/signup")
-async def customer_signup(body: SignupRequest, response: Response, db: Session = Depends(get_db)):
+async def customer_signup(body: SignupRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    check_rate_limit("cust_signup", get_client_ip(request), max_attempts=6, window_seconds=60)
     clean_email = body.email.strip().lower()
     if "@" not in clean_email or "." not in clean_email:
         raise HTTPException(status_code=400, detail="Please enter a valid email address.")
@@ -232,7 +241,8 @@ class VerifyOTPRequest(BaseModel):
 
 
 @router.post("/api/customer/verify-otp")
-def verify_otp(body: VerifyOTPRequest, response: Response, db: Session = Depends(get_db)):
+def verify_otp(body: VerifyOTPRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    check_rate_limit("cust_otp", get_client_ip(request), max_attempts=15, window_seconds=60)
     clean_email = body.email.strip().lower()
     customer = db.query(CustomerUser).filter(CustomerUser.email == clean_email).first()
     if not customer:
@@ -242,6 +252,11 @@ def verify_otp(body: VerifyOTPRequest, response: Response, db: Session = Depends
         return {"status": "verified", "redirect": "/app"}
 
     if not customer.otp_code or not hmac.compare_digest(body.otp_code.strip(), customer.otp_code):
+        if record_otp_failure(clean_email):
+            customer.otp_code = None
+            customer.otp_expires_at = None
+            db.commit()
+            raise HTTPException(status_code=429, detail="Too many wrong codes. Please request a new code.")
         raise HTTPException(status_code=400, detail="Invalid verification code.")
 
     exp = customer.otp_expires_at
@@ -251,6 +266,7 @@ def verify_otp(body: VerifyOTPRequest, response: Response, db: Session = Depends
         if exp < datetime.now(timezone.utc):
             raise HTTPException(status_code=400, detail="Verification code expired. Please request a new code.")
 
+    clear_otp_failures(clean_email)
     customer.is_verified = True
     customer.otp_code = None
     customer.otp_expires_at = None
@@ -265,7 +281,8 @@ class ResendOTPRequest(BaseModel):
 
 
 @router.post("/api/customer/resend-otp")
-async def resend_otp(body: ResendOTPRequest, db: Session = Depends(get_db)):
+async def resend_otp(body: ResendOTPRequest, request: Request, db: Session = Depends(get_db)):
+    check_rate_limit("cust_resend", get_client_ip(request), max_attempts=5, window_seconds=60)
     clean_email = body.email.strip().lower()
     customer = db.query(CustomerUser).filter(CustomerUser.email == clean_email).first()
     if not customer:
@@ -294,7 +311,8 @@ class LoginRequest(BaseModel):
 
 
 @router.post("/api/customer/login")
-def customer_login(body: LoginRequest, response: Response, db: Session = Depends(get_db)):
+def customer_login(body: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    check_rate_limit("cust_login", get_client_ip(request), max_attempts=10, window_seconds=60)
     clean_email = body.email.strip().lower()
     customer = db.query(CustomerUser).filter(CustomerUser.email == clean_email).first()
     if not customer or not _verify_password(body.password, customer.password_hash):

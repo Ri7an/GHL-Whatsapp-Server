@@ -42,12 +42,21 @@ def _prune_dedup_caches(now: float) -> None:
 async def ghl_outbound_webhook(
     request: Request,
     background_tasks: BackgroundTasks,
+    secret: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
 ):
     """
     Receive outbound message webhook from GoHighLevel Custom Conversation Provider
     or GHL Workflow Custom Action (`data` / `extras`) and send via Evolution API.
     """
+    settings = get_settings()
+    provided_secret = secret or request.headers.get("x-webhook-secret")
+    if settings.webhook_secret:
+        if provided_secret is not None and provided_secret != settings.webhook_secret:
+            raise HTTPException(status_code=403, detail="Invalid webhook secret.")
+        if settings.require_ghl_webhook_secret and provided_secret != settings.webhook_secret:
+            raise HTTPException(status_code=403, detail="Missing webhook secret.")
+
     payload: dict[str, Any] = await request.json()
     data_obj = payload.get("data") if isinstance(payload.get("data"), dict) else {}
     extras_obj = payload.get("extras") if isinstance(payload.get("extras"), dict) else {}

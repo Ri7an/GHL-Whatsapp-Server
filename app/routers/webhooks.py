@@ -374,23 +374,26 @@ async def evolution_instance_webhook(
 
                 async def _deliver_to_ghl(cid: str) -> None:
                     if is_from_me:
+                        logged_text = f"{text}\n\n— Sent from other device"
                         now_mono = time.monotonic()
-                        _RECENT_LOGGED_FINGERPRINTS[(ghl_location.location_id, cid, text)] = now_mono
+                        _RECENT_LOGGED_FINGERPRINTS[(ghl_location.location_id, cid, logged_text)] = now_mono
                         try:
                             logged = await ghl.log_outbound_message(
                                 db,
                                 ghl_location,
                                 contact_id=cid,
-                                message=text,
+                                message=logged_text,
                                 attachments=inbound_attachments,
                             )
                         except GHLAPIError as att_exc:
                             if inbound_attachments and ("400" in str(att_exc) or "422" in str(att_exc)):
+                                fallback_text = f"{text} ({inbound_attachments[0]})\n\n— Sent from other device"
+                                _RECENT_LOGGED_FINGERPRINTS[(ghl_location.location_id, cid, fallback_text)] = now_mono
                                 logged = await ghl.log_outbound_message(
                                     db,
                                     ghl_location,
                                     contact_id=cid,
-                                    message=f"{text} ({inbound_attachments[0]})",
+                                    message=fallback_text,
                                 )
                             else:
                                 raise

@@ -253,3 +253,50 @@ class GHLClient:
                 instance_name=location.instance_name,
             )
             raise
+
+    async def log_outbound_message(
+        self,
+        db: Session,
+        location: GHLLocation,
+        contact_id: str,
+        message: str,
+        attachments: Optional[list[str]] = None,
+    ) -> dict[str, Any]:
+        """Log an outbound workflow/custom-action message into GHL Conversations."""
+        primary_type = (self.settings.ghl_conversation_provider_type or "SMS").strip() or "SMS"
+        fallback_type = "Custom" if primary_type == "SMS" else "SMS"
+
+        payload: dict[str, Any] = {
+            "type": primary_type,
+            "contactId": contact_id,
+            "conversationProviderId": self.settings.ghl_conversation_provider_id,
+            "message": message,
+        }
+        if attachments:
+            payload["attachments"] = attachments
+
+        try:
+            return await self._authed_request(
+                db,
+                location,
+                "POST",
+                "/conversations/messages",
+                json=payload,
+                suppress_error_log=True,
+            )
+        except GHLAPIError as exc:
+            if "400" in str(exc) or "422" in str(exc):
+                payload["type"] = fallback_type
+                return await self._authed_request(
+                    db,
+                    location,
+                    "POST",
+                    "/conversations/messages",
+                    json=payload,
+                )
+            record_error(
+                "ghl",
+                f"POST /conversations/messages: {exc}",
+                instance_name=location.instance_name,
+            )
+            raise

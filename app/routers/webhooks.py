@@ -1,4 +1,5 @@
 import logging
+import time
 from typing import Any, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
@@ -21,6 +22,19 @@ from app.services.redis_lid import (
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/webhooks", tags=["Webhooks"])
+
+# Dedup caches to prevent infinite loops when logging Custom Action messages into GHL Conversations
+_RECENT_LOGGED_MSG_IDS: dict[str, float] = {}
+_RECENT_LOGGED_FINGERPRINTS: dict[tuple[str, str, str], float] = {}
+
+
+def _prune_dedup_caches(now: float) -> None:
+    expired_ids = [k for k, ts in _RECENT_LOGGED_MSG_IDS.items() if now - ts > 120]
+    for k in expired_ids:
+        _RECENT_LOGGED_MSG_IDS.pop(k, None)
+    expired_fps = [k for k, ts in _RECENT_LOGGED_FINGERPRINTS.items() if now - ts > 20]
+    for k in expired_fps:
+        _RECENT_LOGGED_FINGERPRINTS.pop(k, None)
 
 
 @router.post("/ghl/outbound")
@@ -46,6 +60,7 @@ async def ghl_outbound_webhook(
         or request.headers.get("x-ghl-location-id")
     )
     contact_id = payload.get("contactId") or extras_obj.get("contactId") or data_obj.get("contactId")
+    ghl_message_id = payload.get("messageId") or data_obj.get("messageId")
     phone = payload.get("phone") or data_obj.get("phone") or extras_obj.get("phone")
     message_text = str(
         payload.get("message")
@@ -59,6 +74,15 @@ async def ghl_outbound_webhook(
 
     if not location_id:
         raise HTTPException(status_code=400, detail="Missing locationId in GHL payload.")
+
+    now = time.monotonic()
+    _prune_dedup_caches(now)
+    if ghl_message_id and ghl_message_id in _RECENT_LOGGED_MSG_IDS:
+        return {"status": "ignored", "reason": "already_sent_via_custom_action"}
+    if ghl_message_id and contact_id and (location_id, contact_id, message_text) in _RECENT_LOGGED_FINGERPRINTS:
+        _RECENT_LOGGED_FINGERPRINTS.pop((location_id, contact_id, message_text), None)
+        _RECENT_LOGGED_MSG_IDS[str(ghl_message_id)] = now
+        return {"status": "ignored", "reason": "already_sent_via_custom_action"}
 
     location = db.query(GHLLocation).filter(GHLLocation.location_id == location_id).first()
     if not location:
@@ -121,6 +145,29 @@ async def ghl_outbound_webhook(
                 _save_lid_mapping(db, target_instance, lid_digits, lid_jid, contact_id)
         else:
             background_tasks.add_task(_cache_outbound_lid_bg, target_instance, phone, contact_id)
+
+    # If triggered from a Workflow Custom Action (no GHL messageId), log it into GHL Conversations
+    if not ghl_message_id and (message_text or attachments):
+        try:
+            resolved_contact_id = contact_id
+            if not resolved_contact_id:
+                resolved_contact_id = await ghl.upsert_contact(
+                    db, location, phone=normalize_phone_for_whatsapp(phone)
+                )
+            if resolved_contact_id:
+                _RECENT_LOGGED_FINGERPRINTS[(location_id, resolved_contact_id, message_text)] = time.monotonic()
+                logged = await ghl.log_outbound_message(
+                    db,
+                    location,
+                    contact_id=resolved_contact_id,
+                    message=message_text or "[Attachment]",
+                    attachments=attachments or None,
+                )
+                logged_id = logged.get("messageId") or (logged.get("message") or {}).get("id")
+                if logged_id:
+                    _RECENT_LOGGED_MSG_IDS[str(logged_id)] = time.monotonic()
+        except GHLAPIError as exc:
+            logger.warning("Failed to log Custom Action message to GHL Conversations: %s", exc)
 
     return {"status": "sent", "instance": target_instance, "results": results}
 

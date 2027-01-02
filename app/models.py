@@ -66,3 +66,15 @@ class LidMapping(Base):
     ghl_contact_id = Column(String(128), index=True, nullable=True)
 
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class ContactRoute(Base):
+    """Remembers the last WhatsApp instance used for a GHL contact (multi-number routing)."""
+
+    __tablename__ = "contact_routes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    location_id = Column(String(128), index=True, nullable=False)
+    ghl_contact_id = Column(String(128), index=True, nullable=False)
+    instance_name = Column(String(160), nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)

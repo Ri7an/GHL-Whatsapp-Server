@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
-from app.models import GHLLocation, GHLNumber, LidMapping
+from app.models import ContactRoute, GHLLocation, GHLNumber, LidMapping
 from app.services.evolution import (
     EvolutionAPIError,
     EvolutionClient,
@@ -62,6 +62,14 @@ async def ghl_outbound_webhook(
     contact_id = payload.get("contactId") or extras_obj.get("contactId") or data_obj.get("contactId")
     ghl_message_id = payload.get("messageId") or data_obj.get("messageId")
     phone = payload.get("phone") or data_obj.get("phone") or extras_obj.get("phone")
+    from_number = (
+        payload.get("from_number")
+        or data_obj.get("from_number")
+        or extras_obj.get("from_number")
+        or payload.get("fromNumber")
+        or data_obj.get("fromNumber")
+        or extras_obj.get("fromNumber")
+    )
     message_text = str(
         payload.get("message")
         or payload.get("body")
@@ -90,14 +98,6 @@ async def ghl_outbound_webhook(
     if not location.is_active:
         raise HTTPException(status_code=403, detail="This sub-account WhatsApp access is suspended.")
 
-    active_num = (
-        db.query(GHLNumber)
-        .filter(GHLNumber.location_id == location_id, GHLNumber.wa_status == "open")
-        .order_by(GHLNumber.is_primary.desc(), GHLNumber.id.asc())
-        .first()
-    )
-    target_instance = active_num.instance_name if active_num else location.instance_name
-
     ghl = GHLClient()
     if not phone and contact_id:
         try:
@@ -108,6 +108,8 @@ async def ghl_outbound_webhook(
 
     if not phone:
         raise HTTPException(status_code=400, detail="Could not resolve recipient phone number.")
+
+    target_instance = _resolve_outbound_instance(db, location, from_number=from_number, contact_id=contact_id)
 
     target_recipient = _resolve_lid_recipient(db, target_instance, phone, contact_id)
     evolution = EvolutionClient()
@@ -155,6 +157,8 @@ async def ghl_outbound_webhook(
                     db, location, phone=normalize_phone_for_whatsapp(phone)
                 )
             if resolved_contact_id:
+                if from_number:
+                    _save_contact_route(db, location_id, resolved_contact_id, target_instance)
                 _RECENT_LOGGED_FINGERPRINTS[(location_id, resolved_contact_id, message_text)] = time.monotonic()
                 logged = await ghl.log_outbound_message(
                     db,
@@ -307,6 +311,8 @@ async def evolution_instance_webhook(
 
                 if is_lid_only and not is_group:
                     _save_lid_mapping(db, instance_name, remote_jid.split("@")[0], remote_jid, contact_id)
+                if not is_group and contact_id:
+                    _save_contact_route(db, ghl_location.location_id, contact_id, instance_name)
                 processed += 1
             except GHLAPIError as exc:
                 logger.error("Failed to forward inbound message to GHL for %s: %s", instance_name, exc)
@@ -314,6 +320,83 @@ async def evolution_instance_webhook(
         return {"status": "ok", "event": event, "processed": processed}
 
     return {"status": "ignored", "event": event}
+
+
+def _save_contact_route(
+    db: Session,
+    location_id: str,
+    ghl_contact_id: str,
+    instance_name: str,
+) -> None:
+    existing = (
+        db.query(ContactRoute)
+        .filter(ContactRoute.location_id == location_id, ContactRoute.ghl_contact_id == ghl_contact_id)
+        .first()
+    )
+    if existing:
+        if existing.instance_name != instance_name:
+            existing.instance_name = instance_name
+            db.commit()
+    else:
+        db.add(
+            ContactRoute(
+                location_id=location_id,
+                ghl_contact_id=ghl_contact_id,
+                instance_name=instance_name,
+            )
+        )
+        db.commit()
+
+
+def _resolve_outbound_instance(
+    db: Session,
+    location: GHLLocation,
+    from_number: Optional[str] = None,
+    contact_id: Optional[str] = None,
+) -> str:
+    location_id = location.location_id
+    numbers = db.query(GHLNumber).filter(GHLNumber.location_id == location_id).all()
+
+    if from_number and str(from_number).strip():
+        raw_from = str(from_number).strip()
+        from_digits = normalize_phone_for_whatsapp(raw_from)
+        matched = None
+        for num in numbers:
+            num_digits = normalize_phone_for_whatsapp(num.phone_number or "") if num.phone_number else ""
+            if (
+                num.instance_name == raw_from
+                or (num.label and num.label.strip().lower() == raw_from.lower())
+                or (from_digits and num_digits and (num_digits == from_digits or num_digits.endswith(from_digits)))
+            ):
+                matched = num
+                break
+        if not matched:
+            raise HTTPException(status_code=400, detail=f"Sender number '{raw_from}' not found for this location.")
+        if matched.wa_status != "open":
+            raise HTTPException(status_code=400, detail=f"Sender number '{raw_from}' is not connected ({matched.wa_status}).")
+        return matched.instance_name
+
+    if contact_id:
+        route = (
+            db.query(ContactRoute)
+            .filter(ContactRoute.location_id == location_id, ContactRoute.ghl_contact_id == contact_id)
+            .first()
+        )
+        if route:
+            routed_num = next(
+                (n for n in numbers if n.instance_name == route.instance_name and n.wa_status == "open"),
+                None,
+            )
+            if routed_num:
+                return routed_num.instance_name
+
+    active_num = (
+        db.query(GHLNumber)
+        .filter(GHLNumber.location_id == location_id, GHLNumber.wa_status == "open")
+        .order_by(GHLNumber.is_primary.desc(), GHLNumber.id.asc())
+        .first()
+    )
+    return active_num.instance_name if active_num else location.instance_name
 
 
 def _save_lid_mapping(

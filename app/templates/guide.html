@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Documentation &amp; Setup Guide — {{ app_name }}</title>
+  <style>
+    :root { --bg: #070b14; --card: #0f172a; --border: #1e293b; --text: #f8fafc; --muted: #94a3b8; --primary: #22c55e; }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.65; }
+    a { color: #4ade80; text-decoration: none; }
+    nav { position: sticky; top: 0; z-index: 20; background: rgba(7,11,20,0.9); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+    .container { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 22px; margin-bottom: 20px; }
+    h1 { font-size: 32px; margin: 0 0 8px; }
+    h2 { font-size: 20px; margin: 0 0 12px; color: #4ade80; }
+    .muted { color: var(--muted); font-size: 14px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .item { background: #1e293b; border-radius: 10px; padding: 14px; }
+    .item strong { display: block; margin-bottom: 4px; }
+    pre { background: #020617; border: 1px solid #334155; border-radius: 10px; padding: 14px; overflow-x: auto; font-size: 13px; color: #e2e8f0; direction: ltr; text-align: left; }
+    .btn { display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px; border-radius: 8px; border: none; font-size: 13px; font-weight: 700; cursor: pointer; }
+    .btn-primary { background: var(--primary); color: #052e16; }
+    .btn-outline { background: #1e293b; color: var(--text); border: 1px solid #334155; }
+    ul { padding-inline-start: 20px; margin: 8px 0 0; }
+    li { margin-bottom: 6px; color: #cbd5e1; }
+  </style>
+</head>
+<body>
+  <nav>
+    <a href="/" style="font-weight:800;font-size:17px;color:#f8fafc;">{{ app_name }}</a>
+    <div style="display:flex;align-items:center;gap:12px;">
+      <a href="/app" data-i18n="guide.nav_app">Dashboard</a>
+      <button id="lang-btn" class="btn btn-outline" onclick="toggleLang()" style="padding:6px 12px;">عربي</button>
+    </div>
+  </nav>
+
+  <div class="container">
+    <h1 data-i18n="guide.title">How {{ app_name }} Works</h1>
+    <p class="muted" data-i18n="guide.sub">Complete guide for connecting WhatsApp to GoHighLevel, managing multiple numbers, sending media &amp; voice notes, and agency setups.</p>
+
+    <div class="card">
+      <h2 data-i18n="guide.s1.t">1. Getting Started in 3 Steps</h2>
+      <div class="grid-2">
+        <div class="item">
+          <strong data-i18n="guide.s1.a_t">1) Create &amp; Verify Account</strong>
+          <span class="muted" data-i18n="guide.s1.a_d">Sign up at /signup and verify your 6-digit OTP code via Email or WhatsApp to activate your free trial.</span>
+        </div>
+        <div class="item">
+          <strong data-i18n="guide.s1.b_t">2) Connect GoHighLevel Sub-account</strong>
+          <span class="muted" data-i18n="guide.s1.b_d">Click "+ Connect GoHighLevel Sub-account" from /app and authorize your sub-account.</span>
+        </div>
+        <div class="item">
+          <strong data-i18n="guide.s1.c_t">3) Scan WhatsApp QR</strong>
+          <span class="muted" data-i18n="guide.s1.c_d">Inside the embedded WhatsApp tab in GHL (/connect), generate a QR code and scan it from WhatsApp Linked Devices.</span>
+        </div>
+        <div class="item">
+          <strong data-i18n="guide.s1.d_t">4) Start Messaging &amp; Automating</strong>
+          <span class="muted" data-i18n="guide.s1.d_d">Reply directly from GHL Conversations or trigger automated WhatsApp messages in GHL Workflows.</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 data-i18n="guide.s2.t">2. What You Can Do</h2>
+      <ul>
+        <li data-i18n="guide.s2.1"><strong>Multi-Number Smart Routing:</strong> Connect multiple WhatsApp numbers per sub-account. Replies automatically go out from the exact number the lead messaged.</li>
+        <li data-i18n="guide.s2.2"><strong>Auto-Tags per Number:</strong> Automatically tag new contacts based on which WhatsApp number they messaged (e.g. sales, support, vip).</li>
+        <li data-i18n="guide.s2.3"><strong>WhatsApp Groups Sync:</strong> Enable "Read Group Messages" per number to forward group chats into GHL with sender names.</li>
+        <li data-i18n="guide.s2.4"><strong>Two-Way Media &amp; Files:</strong> Send and receive images, videos, audio, and PDFs. Incoming files are uploaded directly to GHL Media Storage so they never expire.</li>
+        <li data-i18n="guide.s2.5"><strong>Real WhatsApp Voice Notes (PTT):</strong> Any audio file sent from GHL arrives as a native WhatsApp Voice Note (converted to OGG/Opus automatically).</li>
+        <li data-i18n="guide.s2.6"><strong>Flexible Agency Plans:</strong> Agencies can manage multiple client sub-accounts under one account based on their agreed quota.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 data-i18n="guide.s3.t">3. Add the Microphone (Voice Note) Button Inside GHL</h2>
+      <p class="muted" data-i18n="guide.s3.d">Agencies can add a built-in Microphone button directly inside the GHL Conversation composer toolbar (next to emoji &amp; attachments):</p>
+      <ol style="padding-inline-start:20px;color:#cbd5e1;">
+        <li data-i18n="guide.s3.st1">Open <strong>Agency View → Settings → Company → Custom JS</strong> in GoHighLevel.</li>
+        <li data-i18n="guide.s3.st2">Paste the snippet below and click <strong>Save changes</strong>.</li>
+        <li data-i18n="guide.s3.st3">Hard-refresh your GHL Conversations tab — the 🎤 icon will appear next to the attachment icons.</li>
+      </ol>
+      <pre id="voice-snippet">&lt;script src="{{ base_url }}/static/ghl-voice.js" defer&gt;&lt;/script&gt;</pre>
+      <button class="btn btn-primary" onclick="copySnippet()" data-i18n="guide.s3.copy">Copy Script</button>
+      <span id="copy-msg" class="muted" style="margin-inline-start:10px;"></span>
+    </div>
+
+    <div class="card">
+      <h2 data-i18n="guide.s4.t">4. Fair-Use &amp; Anti-Ban Best Practices</h2>
+      <ul>
+        <li data-i18n="guide.s4.1">Warm up new WhatsApp numbers gradually before sending automated campaigns.</li>
+        <li data-i18n="guide.s4.2">Add delays between bulk Workflow steps and avoid sending unsolicited cold spam.</li>
+        <li data-i18n="guide.s4.3">Keep your WhatsApp phone online or linked cleanly; sessions stay persistent across server updates.</li>
+      </ul>
+    </div>
+  </div>
+
+  <script src="/static/i18n.js"></script>
+  <script>
+    function copySnippet() {
+      const text = document.getElementById("voice-snippet").textContent;
+      navigator.clipboard.writeText(text).then(() => {
+        const msg = document.getElementById("copy-msg");
+        msg.textContent = "Copied!";
+        setTimeout(() => (msg.textContent = ""), 2500);
+      });
+    }
+  </script>
+</body>
+</html>

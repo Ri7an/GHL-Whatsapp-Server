@@ -112,6 +112,19 @@ async def login_page(request: Request):
     )
 
 
+@router.get("/guide", response_class=HTMLResponse)
+async def guide_page(request: Request):
+    settings = get_settings()
+    return templates.TemplateResponse(
+        request=request,
+        name="guide.html",
+        context={
+            "app_name": settings.app_name,
+            "base_url": settings.normalized_base_url,
+        },
+    )
+
+
 @router.get("/verify-email", response_class=HTMLResponse)
 async def verify_email_page(request: Request, email: str = Query(default="")):
     return templates.TemplateResponse(

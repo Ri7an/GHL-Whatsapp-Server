@@ -31,6 +31,7 @@ GHL_SCOPES = " ".join(
         "contacts.readonly",
         "contacts.write",
         "locations.readonly",
+        "medias.write",
     ]
 )
 

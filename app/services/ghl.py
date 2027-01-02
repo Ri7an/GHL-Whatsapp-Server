@@ -127,6 +127,46 @@ class GHLClient:
             raise GHLAPIError(f"GHL API {resp.status_code}: {resp.text}")
         return resp.json() if resp.text else {}
 
+    async def upload_media_file(
+        self,
+        db: Session,
+        location: GHLLocation,
+        filename: str,
+        content_bytes: bytes,
+        content_type: str = "application/octet-stream",
+    ) -> Optional[str]:
+        """Upload a file directly to GHL Media Storage and return its permanent URL."""
+        token = await self.get_valid_access_token(db, location)
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Version": self.settings.ghl_api_version,
+        }
+        files = {"file": (filename, content_bytes, content_type)}
+        data = {"name": filename}
+        url = f"{self.base_url}/medias/upload-file"
+
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(url, headers=headers, files=files, data=data)
+
+        if resp.status_code == 401:
+            token = await self.get_valid_access_token(db, location, force_refresh=True)
+            headers["Authorization"] = f"Bearer {token}"
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                resp = await client.post(url, headers=headers, files=files, data=data)
+
+        if resp.status_code >= 400:
+            logger.warning("GHL /medias/upload-file failed -> %s: %s", resp.status_code, resp.text)
+            record_error(
+                "ghl",
+                f"POST /medias/upload-file: {resp.text}",
+                instance_name=location.instance_name,
+                status_code=resp.status_code,
+            )
+            return None
+
+        payload = resp.json() if resp.text else {}
+        return payload.get("url") or (payload.get("file") or {}).get("url")
+
     async def upsert_contact(
         self,
         db: Session,

@@ -324,7 +324,20 @@ async def evolution_instance_webhook(
             inbound_attachments: Optional[list[str]] = None
             media_id = msg.get("mediaId")
             if isinstance(media_id, str) and media_id:
-                inbound_attachments = [_build_signed_media_url(media_id)]
+                permanent_url = None
+                try:
+                    raw_bytes, mime_type, _ = await EvolutionClient().download_engine_media(media_id)
+                    filename = str(msg.get("mediaFilename") or "whatsapp-media")
+                    permanent_url = await ghl.upload_media_file(
+                        db,
+                        ghl_location,
+                        filename=filename,
+                        content_bytes=raw_bytes,
+                        content_type=str(msg.get("mediaMime") or mime_type or "application/octet-stream"),
+                    )
+                except Exception as media_exc:
+                    logger.warning("Could not upload inbound media %s to GHL: %s", media_id, media_exc)
+                inbound_attachments = [permanent_url or _build_signed_media_url(media_id)]
             elif msg.get("mediaTooLarge"):
                 text = f"{text} (file > 15MB)"
 
@@ -518,12 +531,19 @@ async def send_voice_note_from_ghl(
         return JSONResponse(status_code=502, content={"detail": f"WhatsApp send failed: {exc}"}, headers=cors)
 
     try:
+        perm_voice_url = await ghl.upload_media_file(
+            db,
+            location,
+            filename=file.filename or "voice-note.ogg",
+            content_bytes=raw_bytes,
+            content_type=content_type,
+        )
         logged = await ghl.log_outbound_message(
             db,
             location,
             contact_id=resolved_contact_id,
             message="[Voice Note]",
-            attachments=[voice_url],
+            attachments=[perm_voice_url or voice_url],
         )
         msg_id = logged.get("messageId") or logged.get("id") or (logged.get("message") or {}).get("id")
         now_mono = time.monotonic()

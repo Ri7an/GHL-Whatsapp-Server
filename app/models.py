@@ -78,3 +78,24 @@ class ContactRoute(Base):
     ghl_contact_id = Column(String(128), index=True, nullable=False)
     instance_name = Column(String(160), nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class PlatformSettings(Base):
+    """Singleton-style platform settings for Paymob billing & trial configuration."""
+
+    __tablename__ = "platform_settings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    paymob_enabled = Column(Boolean, default=False, nullable=False)
+    paymob_api_key = Column(Text, default="", nullable=False)
+    paymob_integration_id = Column(String(128), default="", nullable=False)
+    paymob_iframe_id = Column(String(128), default="", nullable=False)
+    paymob_hmac_secret = Column(String(256), default="", nullable=False)
+    paymob_currency = Column(String(16), default="EGP", nullable=False)
+
+    trial_days = Column(Integer, default=7, nullable=False)
+    starter_price = Column(Integer, default=500, nullable=False)
+    growth_price = Column(Integer, default=1000, nullable=False)
+    agency_price = Column(Integer, default=2000, nullable=False)
+
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)

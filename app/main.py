@@ -7,7 +7,7 @@ from sqlalchemy import text
 
 from app.config import get_settings
 from app.database import Base, SessionLocal, engine
-from app.routers import admin, auth, portal, webhooks
+from app.routers import admin, auth, billing, portal, webhooks
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 
@@ -49,6 +49,7 @@ app.include_router(auth.router)
 app.include_router(webhooks.router)
 app.include_router(portal.router)
 app.include_router(admin.router)
+app.include_router(billing.router)
 
 
 @app.get("/health")

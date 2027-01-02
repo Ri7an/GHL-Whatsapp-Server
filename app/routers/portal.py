@@ -15,6 +15,11 @@ from app.services.evolution import (
     extract_owner_phone,
     extract_qr_base64,
 )
+from app.services.subscription import (
+    get_or_create_platform_settings,
+    get_plans_catalog,
+    is_subscription_valid,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Portal"])
@@ -48,8 +53,23 @@ def _ensure_primary_number(db: Session, location: GHLLocation) -> list[GHLNumber
 
 
 @router.get("/", response_class=HTMLResponse)
-async def dashboard_page(request: Request):
-    """Main Admin & WhatsApp Management Dashboard."""
+async def landing_page(request: Request, db: Session = Depends(get_db)):
+    """Public SaaS Landing & Pricing Page with 7-day free trial CTA."""
+    ps = get_or_create_platform_settings(db)
+    return templates.TemplateResponse(
+        request=request,
+        name="landing.html",
+        context={
+            "trial_days": ps.trial_days,
+            "plans": get_plans_catalog(ps),
+            "app_name": get_settings().app_name,
+        },
+    )
+
+
+@router.get("/admin", response_class=HTMLResponse)
+async def admin_dashboard_page(request: Request):
+    """Admin & WhatsApp Management Dashboard."""
     return templates.TemplateResponse(request=request, name="dashboard.html", context={})
 
 

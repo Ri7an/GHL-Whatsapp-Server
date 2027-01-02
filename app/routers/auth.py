@@ -10,6 +10,7 @@ from app.database import get_db
 from app.models import GHLLocation
 from app.services.evolution import EvolutionAPIError, EvolutionClient
 from app.services.ghl import GHLAPIError, GHLClient
+from app.services.subscription import get_or_create_platform_settings
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["GHL OAuth"])
@@ -84,6 +85,8 @@ async def oauth_callback(
         location.company_id = token_data.get("companyId", location.company_id)
         location.instance_name = instance_name
     else:
+        ps = get_or_create_platform_settings(db)
+        trial_days = max(1, int(ps.trial_days or 7))
         location = GHLLocation(
             location_id=location_id,
             company_id=token_data.get("companyId"),
@@ -92,6 +95,10 @@ async def oauth_callback(
             token_expires_at=expires_at,
             instance_name=instance_name,
             wa_status="connecting",
+            plan_name="Trial",
+            billing_cycle="trial",
+            max_numbers=1,
+            subscription_expires_at=datetime.now(timezone.utc) + timedelta(days=trial_days),
         )
         db.add(location)
 

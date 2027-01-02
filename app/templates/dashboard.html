@@ -60,12 +60,14 @@
 
   <div class="container">
     <div id="login-box" class="card">
-      <h2>Admin Unlock</h2>
-      <p class="muted">Enter your <code>ADMIN_API_KEY</code> to manage GoHighLevel Sub-accounts &amp; plans.</p>
-      <label>Admin API Key</label>
-      <input type="password" id="admin-key-input" placeholder="Enter ADMIN_API_KEY..." onkeydown="if(event.key==='Enter') loginAdmin()" />
+      <h2>Admin Sign In</h2>
+      <p class="muted">Enter your admin username and password to manage sub-accounts, plans &amp; Paymob settings.</p>
+      <label>Username</label>
+      <input type="text" id="admin-user-input" value="admin" placeholder="Enter username..." onkeydown="if(event.key==='Enter') loginAdmin()" />
+      <label>Password</label>
+      <input type="password" id="admin-key-input" placeholder="Enter password..." onkeydown="if(event.key==='Enter') loginAdmin()" />
       <div style="margin-top:14px;">
-        <button class="btn btn-primary" style="width:100%;" onclick="loginAdmin()">Unlock Dashboard</button>
+        <button class="btn btn-primary" style="width:100%;" onclick="loginAdmin()">Sign In</button>
       </div>
       <p id="login-error" class="muted" style="color:#f87171;margin-top:10px;"></p>
     </div>
@@ -78,6 +80,7 @@
 
       <div class="tabs">
         <button class="tab-btn active" onclick="switchTab('ghl', this)">Sub-accounts</button>
+        <button class="tab-btn" onclick="switchTab('paymob', this)">Paymob &amp; Plans</button>
         <button class="tab-btn" onclick="switchTab('errors', this)">Errors <span id="err-count" class="badge close" style="display:none;margin-left:4px;">0</span></button>
       </div>
 
@@ -88,6 +91,71 @@
             <a class="btn btn-blue btn-sm" href="/auth/install" target="_blank">+ Install on Sub-account</a>
           </div>
           <div id="ghl-list"><p class="muted">Loading...</p></div>
+        </div>
+      </div>
+
+      <div id="tab-paymob" class="tab-pane">
+        <div class="card">
+          <h2>Paymob Payment Gateway</h2>
+          <p class="muted">Configure your Paymob credentials here (stored securely in PostgreSQL). Leave disabled while testing.</p>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:12px;">
+            <div>
+              <label>Paymob Status</label>
+              <select id="pm-enabled" style="width:100%;padding:9px 12px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;">
+                <option value="false">Disabled</option>
+                <option value="true">Enabled (Live)</option>
+              </select>
+            </div>
+            <div>
+              <label>Currency</label>
+              <input type="text" id="pm-currency" value="EGP" placeholder="EGP or USD" />
+            </div>
+            <div>
+              <label>Paymob API Key</label>
+              <input type="password" id="pm-api-key" placeholder="ZXlJhbGci..." />
+            </div>
+            <div>
+              <label>Integration ID (Card / Wallet)</label>
+              <input type="text" id="pm-integration-id" placeholder="e.g. 4829102" />
+            </div>
+            <div>
+              <label>Iframe ID</label>
+              <input type="text" id="pm-iframe-id" placeholder="e.g. 874210" />
+            </div>
+            <div>
+              <label>HMAC Secret</label>
+              <input type="password" id="pm-hmac-secret" placeholder="Paymob HMAC Secret" />
+            </div>
+          </div>
+
+          <h2 style="margin-top:22px;">Trial &amp; Monthly Plan Pricing</h2>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;">
+            <div>
+              <label>Free Trial Days</label>
+              <input type="number" id="pm-trial-days" min="1" max="90" value="7" />
+            </div>
+            <div>
+              <label>Starter Price (1 Number)</label>
+              <input type="number" id="pm-starter-price" min="1" value="500" />
+            </div>
+            <div>
+              <label>Growth Price (3 Numbers)</label>
+              <input type="number" id="pm-growth-price" min="1" value="1000" />
+            </div>
+            <div>
+              <label>Agency Price (10 Numbers)</label>
+              <input type="number" id="pm-agency-price" min="1" value="2000" />
+            </div>
+          </div>
+
+          <div style="margin-top:16px;padding:12px;border-radius:8px;background:var(--surface-2);font-size:12px;color:var(--muted);">
+            <div><strong>Paymob Transaction Processed Callback URL:</strong> <code id="pm-webhook-url"></code></div>
+            <div style="margin-top:4px;"><strong>Paymob Transaction Response Callback URL:</strong> <code id="pm-return-url"></code></div>
+          </div>
+
+          <div style="margin-top:16px;">
+            <button class="btn btn-primary" onclick="savePaymobSettings()">Save Paymob &amp; Plan Settings</button>
+          </div>
         </div>
       </div>
 
@@ -105,7 +173,6 @@
   <div id="toast"></div>
 
   <script>
-    let ADMIN_KEY = localStorage.getItem("ghl_wa_admin_key") || "";
     let OVERVIEW = null;
 
     function toast(msg) {
@@ -119,36 +186,73 @@
       btn.classList.add("active");
     }
     async function api(path, opts = {}) {
-      const headers = { ...(opts.headers || {}), "X-Admin-Key": ADMIN_KEY };
+      const headers = { ...(opts.headers || {}) };
       if (opts.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
-      const res = await fetch(path, { ...opts, headers });
+      const res = await fetch(path, { ...opts, headers, credentials: "same-origin" });
       if (res.status === 403 || res.status === 401) throw new Error("UNAUTHORIZED");
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
       return data;
     }
+    function showDashboard() {
+      document.getElementById("login-box").style.display = "none";
+      document.getElementById("dashboard").style.display = "block";
+      document.getElementById("header-actions").style.display = "flex";
+    }
     async function loginAdmin() {
-      const val = document.getElementById("admin-key-input").value.trim();
-      if (!val) return;
-      ADMIN_KEY = val;
+      const username = document.getElementById("admin-user-input").value.trim();
+      const password = document.getElementById("admin-key-input").value;
+      if (!username || !password) return;
+      document.getElementById("login-error").textContent = "";
       try {
+        await api("/v1/admin/login", { method: "POST", body: JSON.stringify({ username, password }) });
         await refreshAll();
-        localStorage.setItem("ghl_wa_admin_key", ADMIN_KEY);
-        document.getElementById("login-box").style.display = "none";
-        document.getElementById("dashboard").style.display = "block";
-        document.getElementById("header-actions").style.display = "flex";
+        showDashboard();
       } catch {
-        ADMIN_KEY = "";
-        document.getElementById("login-error").textContent = "Invalid Admin API Key.";
+        document.getElementById("login-error").textContent = "Invalid username or password.";
       }
     }
-    function logoutAdmin() { localStorage.removeItem("ghl_wa_admin_key"); location.reload(); }
+    async function logoutAdmin() {
+      await fetch("/v1/admin/logout", { method: "POST", credentials: "same-origin" });
+      location.reload();
+    }
     async function refreshAll() {
       OVERVIEW = await api("/v1/admin/overview");
       document.getElementById("stat-ghl").textContent = OVERVIEW.stats.ghl_locations_count;
       document.getElementById("stat-online").textContent = OVERVIEW.stats.connected_numbers;
       renderGHL();
-      await loadErrors();
+      await Promise.all([loadErrors(), loadPaymobSettings()]);
+    }
+    async function loadPaymobSettings() {
+      const s = await api("/v1/admin/settings");
+      document.getElementById("pm-enabled").value = s.paymob_enabled ? "true" : "false";
+      document.getElementById("pm-currency").value = s.paymob_currency || "EGP";
+      document.getElementById("pm-api-key").value = s.paymob_api_key || "";
+      document.getElementById("pm-integration-id").value = s.paymob_integration_id || "";
+      document.getElementById("pm-iframe-id").value = s.paymob_iframe_id || "";
+      document.getElementById("pm-hmac-secret").value = s.paymob_hmac_secret || "";
+      document.getElementById("pm-trial-days").value = s.trial_days || 7;
+      document.getElementById("pm-starter-price").value = s.starter_price || 500;
+      document.getElementById("pm-growth-price").value = s.growth_price || 1000;
+      document.getElementById("pm-agency-price").value = s.agency_price || 2000;
+      document.getElementById("pm-webhook-url").textContent = `${location.origin}/webhooks/paymob`;
+      document.getElementById("pm-return-url").textContent = `${location.origin}/billing/paymob/return`;
+    }
+    async function savePaymobSettings() {
+      const body = {
+        paymob_enabled: document.getElementById("pm-enabled").value === "true",
+        paymob_currency: document.getElementById("pm-currency").value.trim() || "EGP",
+        paymob_api_key: document.getElementById("pm-api-key").value.trim(),
+        paymob_integration_id: document.getElementById("pm-integration-id").value.trim(),
+        paymob_iframe_id: document.getElementById("pm-iframe-id").value.trim(),
+        paymob_hmac_secret: document.getElementById("pm-hmac-secret").value.trim(),
+        trial_days: parseInt(document.getElementById("pm-trial-days").value, 10) || 7,
+        starter_price: parseInt(document.getElementById("pm-starter-price").value, 10) || 500,
+        growth_price: parseInt(document.getElementById("pm-growth-price").value, 10) || 1000,
+        agency_price: parseInt(document.getElementById("pm-agency-price").value, 10) || 2000,
+      };
+      await api("/v1/admin/settings", { method: "PUT", body: JSON.stringify(body) });
+      toast("Paymob & plan settings saved!");
     }
     function renderGHL() {
       const box = document.getElementById("ghl-list");
@@ -219,7 +323,7 @@
     }
     async function clearErrors() { await api("/v1/admin/errors", { method: "DELETE" }); toast("Cleared"); await loadErrors(); }
     function esc(s) { return String(s).replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m])); }
-    if (ADMIN_KEY) { document.getElementById("admin-key-input").value = ADMIN_KEY; loginAdmin(); }
+    refreshAll().then(showDashboard).catch(() => {});
   </script>
 </body>
 </html>

@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     app_name: str = "GHL WhatsApp Server"
     app_base_url: str = "http://localhost:8000"
     webhook_secret: str = "dev-secret"
+    admin_username: str = "admin"
     admin_api_key: str = "dev-admin-secret"
 
     database_url: str = "sqlite:///./ghl_whatsapp.db"

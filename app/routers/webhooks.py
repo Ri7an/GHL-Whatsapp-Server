@@ -19,6 +19,7 @@ from app.services.redis_lid import (
     lookup_lid_by_phone_in_redis,
     lookup_phone_by_lid_in_redis,
 )
+from app.services.subscription import is_subscription_valid
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/webhooks", tags=["Webhooks"])
@@ -95,8 +96,8 @@ async def ghl_outbound_webhook(
     location = db.query(GHLLocation).filter(GHLLocation.location_id == location_id).first()
     if not location:
         raise HTTPException(status_code=404, detail=f"Location {location_id} is not registered.")
-    if not location.is_active:
-        raise HTTPException(status_code=403, detail="This sub-account WhatsApp access is suspended.")
+    if not is_subscription_valid(location):
+        raise HTTPException(status_code=403, detail="This sub-account trial/subscription has expired or is suspended.")
 
     ghl = GHLClient()
     if not phone and contact_id:
@@ -232,8 +233,8 @@ async def evolution_instance_webhook(
         return {"status": "ok", "event": event, "state": state}
 
     if event == "MESSAGES_UPSERT":
-        if not ghl_location.is_active:
-            return {"status": "ignored", "reason": "location suspended"}
+        if not is_subscription_valid(ghl_location):
+            return {"status": "ignored", "reason": "subscription expired or suspended"}
 
         messages = data if isinstance(data, list) else [data]
         ghl = GHLClient()

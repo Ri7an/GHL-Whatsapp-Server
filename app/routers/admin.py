@@ -1,5 +1,8 @@
+import hashlib
+import hmac
+import time
 from typing import Optional
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -8,14 +11,84 @@ from app.database import get_db
 from app.models import GHLLocation, GHLNumber
 from app.services.error_log import clear_errors, get_errors
 from app.services.evolution import EvolutionClient
+from app.services.subscription import get_or_create_platform_settings
 
 router = APIRouter(prefix="/v1/admin", tags=["GHL Admin"])
 
+SESSION_COOKIE_NAME = "ghl_admin_session"
+SESSION_TTL_SECONDS = 86400 * 7
 
-def require_admin(x_admin_key: str = Header(..., alias="X-Admin-Key")):
+
+def _sign_session(username: str) -> str:
     settings = get_settings()
-    if not settings.admin_api_key or x_admin_key != settings.admin_api_key:
-        raise HTTPException(status_code=403, detail="Invalid X-Admin-Key.")
+    issued = str(int(time.time()))
+    secret = (settings.admin_api_key + settings.webhook_secret).encode("utf-8")
+    msg = f"{username}:{issued}".encode("utf-8")
+    sig = hmac.new(secret, msg, hashlib.sha256).hexdigest()
+    return f"{username}:{issued}:{sig}"
+
+
+def _verify_session(token: Optional[str]) -> bool:
+    if not token or ":" not in token:
+        return False
+    parts = token.split(":", 2)
+    if len(parts) != 3:
+        return False
+    username, issued_str, sig = parts
+    try:
+        issued = int(issued_str)
+    except ValueError:
+        return False
+    if time.time() - issued > SESSION_TTL_SECONDS:
+        return False
+    settings = get_settings()
+    if not hmac.compare_digest(username, settings.admin_username):
+        return False
+    secret = (settings.admin_api_key + settings.webhook_secret).encode("utf-8")
+    expected = hmac.new(secret, f"{username}:{issued_str}".encode("utf-8"), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(sig, expected)
+
+
+def require_admin(
+    x_admin_key: Optional[str] = Header(default=None, alias="X-Admin-Key"),
+    admin_session: Optional[str] = Cookie(default=None, alias=SESSION_COOKIE_NAME),
+):
+    settings = get_settings()
+    if x_admin_key and settings.admin_api_key and hmac.compare_digest(x_admin_key, settings.admin_api_key):
+        return
+    if _verify_session(admin_session):
+        return
+    raise HTTPException(status_code=401, detail="Admin authentication required.")
+
+
+class AdminLoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+@router.post("/login")
+def admin_login(body: AdminLoginRequest, response: Response):
+    settings = get_settings()
+    user_ok = hmac.compare_digest(body.username.strip(), settings.admin_username)
+    pass_ok = bool(settings.admin_api_key) and hmac.compare_digest(body.password, settings.admin_api_key)
+    if not (user_ok and pass_ok):
+        raise HTTPException(status_code=401, detail="Invalid username or password.")
+
+    token = _sign_session(settings.admin_username)
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        samesite="lax",
+        max_age=SESSION_TTL_SECONDS,
+    )
+    return {"status": "ok", "username": settings.admin_username}
+
+
+@router.post("/logout")
+def admin_logout(response: Response):
+    response.delete_cookie(key=SESSION_COOKIE_NAME)
+    return {"status": "logged_out"}
 
 
 @router.get("/overview", dependencies=[Depends(require_admin)])
@@ -107,3 +180,50 @@ def list_recent_errors():
 def clear_recent_errors():
     clear_errors()
     return {"status": "cleared"}
+
+
+class PlatformSettingsRequest(BaseModel):
+    paymob_enabled: bool = False
+    paymob_api_key: str = ""
+    paymob_integration_id: str = ""
+    paymob_iframe_id: str = ""
+    paymob_hmac_secret: str = ""
+    paymob_currency: str = "EGP"
+    trial_days: int = Field(default=7, ge=1, le=90)
+    starter_price: int = Field(default=500, ge=1)
+    growth_price: int = Field(default=1000, ge=1)
+    agency_price: int = Field(default=2000, ge=1)
+
+
+@router.get("/settings", dependencies=[Depends(require_admin)])
+def get_platform_settings(db: Session = Depends(get_db)):
+    ps = get_or_create_platform_settings(db)
+    return {
+        "paymob_enabled": ps.paymob_enabled,
+        "paymob_api_key": ps.paymob_api_key,
+        "paymob_integration_id": ps.paymob_integration_id,
+        "paymob_iframe_id": ps.paymob_iframe_id,
+        "paymob_hmac_secret": ps.paymob_hmac_secret,
+        "paymob_currency": ps.paymob_currency,
+        "trial_days": ps.trial_days,
+        "starter_price": ps.starter_price,
+        "growth_price": ps.growth_price,
+        "agency_price": ps.agency_price,
+    }
+
+
+@router.put("/settings", dependencies=[Depends(require_admin)])
+def update_platform_settings(body: PlatformSettingsRequest, db: Session = Depends(get_db)):
+    ps = get_or_create_platform_settings(db)
+    ps.paymob_enabled = body.paymob_enabled
+    ps.paymob_api_key = body.paymob_api_key.strip()
+    ps.paymob_integration_id = body.paymob_integration_id.strip()
+    ps.paymob_iframe_id = body.paymob_iframe_id.strip()
+    ps.paymob_hmac_secret = body.paymob_hmac_secret.strip()
+    ps.paymob_currency = (body.paymob_currency.strip() or "EGP").upper()
+    ps.trial_days = body.trial_days
+    ps.starter_price = body.starter_price
+    ps.growth_price = body.growth_price
+    ps.agency_price = body.agency_price
+    db.commit()
+    return {"status": "saved"}

@@ -94,7 +94,12 @@
         </div>
 
         <div id="suspended-banner" style="display:none;margin-top:12px;padding:10px 14px;border-radius:8px;background:#fee2e2;color:#991b1b;font-size:13px;">
-          This account is currently paused or expired. Please renew or contact your agency administrator.
+          This account's trial or subscription has expired (or is paused). Choose a plan below to activate immediately.
+        </div>
+
+        <div id="upgrade-box" style="display:none;margin-top:16px;padding-top:14px;border-top:1px solid #e5e7eb;">
+          <h2 style="margin:0 0 8px;font-size:15px;">Upgrade / Renew Subscription</h2>
+          <div id="billing-plans" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;"></div>
         </div>
       </div>
 
@@ -265,6 +270,35 @@
     }
 
     loadPortal();
+    loadBillingPlans();
+
+    async function loadBillingPlans() {
+      try {
+        const res = await fetch("/api/billing/plans");
+        const data = await res.json();
+        if (!data.paymob_enabled || !data.plans || !data.plans.length) return;
+        document.getElementById("upgrade-box").style.display = "block";
+        document.getElementById("billing-plans").innerHTML = data.plans.map(p => `
+          <div style="border:1px solid #e5e7eb;border-radius:10px;padding:12px;background:#fafafa;">
+            <div style="font-weight:700;font-size:14px;">${esc(p.name)}</div>
+            <div style="font-size:18px;font-weight:800;margin:4px 0;">${p.price} ${esc(p.currency)} <span style="font-size:11px;font-weight:500;color:#6b7280;">/mo</span></div>
+            <div style="font-size:12px;color:#4b5563;margin-bottom:10px;">Up to ${p.max_numbers} WhatsApp number(s)</div>
+            <button class="btn btn-primary" style="width:100%;padding:7px 10px;font-size:12px;" onclick="startPaymobCheckout('${esc(p.key)}')">Pay with Paymob</button>
+          </div>
+        `).join("");
+      } catch {}
+    }
+
+    async function startPaymobCheckout(planKey) {
+      const res = await fetch("/api/billing/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ location_id: locationId, plan_key: planKey }),
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.detail || "Could not start Paymob checkout.");
+      window.open(data.checkout_url, "_blank");
+    }
   </script>
   {% endif %}
 </body>

@@ -402,40 +402,64 @@ export class SessionManager {
     return { status: "deleted" };
   }
 
-  async _toOpusOggBuffer(mediaUrl) {
+  _runFfmpeg(args, inputBuf) {
+    return new Promise((resolve) => {
+      const ff = spawn("ffmpeg", args);
+      const chunks = [];
+      ff.stdout.on("data", (d) => chunks.push(d));
+      ff.on("error", () => resolve(null));
+      ff.on("close", (code) => {
+        resolve(code === 0 && chunks.length > 0 ? Buffer.concat(chunks) : null);
+      });
+      ff.stdin.write(inputBuf);
+      ff.stdin.end();
+    });
+  }
+
+  _computeWaveformFromPcm(pcmBuf) {
+    if (!pcmBuf || pcmBuf.length < 128) return null;
+    const totalSamples = Math.floor(pcmBuf.length / 2);
+    const buckets = 64;
+    const blockSize = Math.max(1, Math.floor(totalSamples / buckets));
+    const raw = [];
+    let maxVal = 0;
+    for (let i = 0; i < buckets; i++) {
+      const start = i * blockSize;
+      let sum = 0;
+      for (let j = 0; j < blockSize && start + j < totalSamples; j++) {
+        sum += Math.abs(pcmBuf.readInt16LE((start + j) * 2));
+      }
+      const avg = sum / blockSize;
+      raw.push(avg);
+      if (avg > maxVal) maxVal = avg;
+    }
+    const mult = maxVal > 0 ? 1 / maxVal : 0;
+    return new Uint8Array(raw.map((v) => Math.min(100, Math.max(2, Math.floor(v * mult * 100)))));
+  }
+
+  async _toOpusOggAndWaveform(mediaUrl) {
     try {
       const resp = await fetch(mediaUrl, { signal: AbortSignal.timeout(15000) });
       if (!resp.ok) return null;
       const inputBuf = Buffer.from(await resp.arrayBuffer());
-      return await new Promise((resolve) => {
-        const ff = spawn("ffmpeg", [
-          "-hide_banner",
-          "-loglevel",
-          "error",
-          "-i",
-          "pipe:0",
-          "-vn",
-          "-c:a",
-          "libopus",
-          "-b:a",
-          "32k",
-          "-ar",
-          "48000",
-          "-ac",
-          "1",
-          "-f",
-          "ogg",
-          "pipe:1",
-        ]);
-        const chunks = [];
-        ff.stdout.on("data", (d) => chunks.push(d));
-        ff.on("error", () => resolve(null));
-        ff.on("close", (code) => {
-          resolve(code === 0 && chunks.length > 0 ? Buffer.concat(chunks) : null);
-        });
-        ff.stdin.write(inputBuf);
-        ff.stdin.end();
-      });
+      const [oggBuffer, pcmBuffer] = await Promise.all([
+        this._runFfmpeg(
+          [
+            "-hide_banner", "-loglevel", "error", "-i", "pipe:0",
+            "-vn", "-c:a", "libopus", "-b:a", "32k", "-ar", "48000", "-ac", "1", "-f", "ogg", "pipe:1",
+          ],
+          inputBuf
+        ),
+        this._runFfmpeg(
+          [
+            "-hide_banner", "-loglevel", "error", "-i", "pipe:0",
+            "-vn", "-f", "s16le", "-ac", "1", "-ar", "8000", "pipe:1",
+          ],
+          inputBuf
+        ),
+      ]);
+      if (!oggBuffer) return null;
+      return { oggBuffer, waveform: this._computeWaveformFromPcm(pcmBuffer) };
     } catch {
       return null;
     }
@@ -484,9 +508,14 @@ export class SessionManager {
     } else if (mediatype === "video") {
       payload = { video: { url: mediaUrl }, caption: caption || undefined };
     } else if (mediatype === "audio") {
-      const oggBuffer = await this._toOpusOggBuffer(mediaUrl);
-      if (oggBuffer) {
-        payload = { audio: oggBuffer, ptt: true, mimetype: "audio/ogg; codecs=opus" };
+      const audioData = await this._toOpusOggAndWaveform(mediaUrl);
+      if (audioData) {
+        payload = {
+          audio: audioData.oggBuffer,
+          ptt: true,
+          mimetype: "audio/ogg; codecs=opus",
+          ...(audioData.waveform ? { waveform: audioData.waveform } : {}),
+        };
       } else {
         payload = { audio: { url: mediaUrl }, ptt: true };
       }

@@ -220,6 +220,22 @@ class EvolutionClient:
             payload["fileName"] = file_name
         return await self._request("POST", f"/message/sendMedia/{instance_name}", json=payload)
 
+    async def download_engine_media(self, media_id: str) -> tuple[bytes, str, str]:
+        """Fetch a temporarily cached inbound media buffer from wa-engine."""
+        if not self.base_url or not self.api_key:
+            raise EvolutionAPIError("EVOLUTION_API_URL or EVOLUTION_API_KEY is not configured.")
+        url = f"{self.base_url}/media/{media_id}"
+        try:
+            async with httpx.AsyncClient(timeout=20.0) as client:
+                resp = await client.get(url, headers={"apikey": self.api_key})
+        except httpx.RequestError as exc:
+            raise EvolutionAPIError(f"Media fetch failed: {exc.__class__.__name__}") from exc
+        if resp.status_code >= 400:
+            raise EvolutionAPIError(f"Media {resp.status_code}: {resp.text}")
+        content_type = resp.headers.get("content-type", "application/octet-stream")
+        disposition = resp.headers.get("content-disposition", "")
+        return resp.content, content_type, disposition
+
 
 def normalize_phone_for_whatsapp(phone: str) -> str:
     """Strip +, spaces, and dashes and normalize KSA/Egypt/international numbers. Preserves @lid/@s.whatsapp.net JIDs."""

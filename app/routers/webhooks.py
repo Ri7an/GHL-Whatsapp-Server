@@ -1,7 +1,9 @@
+import hashlib
+import hmac
 import logging
 import time
 from typing import Any, Optional
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -312,6 +314,13 @@ async def evolution_instance_webhook(
             if is_group:
                 text = f"[Group] {push_name or phone}: {text}"
 
+            inbound_attachments: Optional[list[str]] = None
+            media_id = msg.get("mediaId")
+            if isinstance(media_id, str) and media_id:
+                inbound_attachments = [_build_signed_media_url(media_id)]
+            elif msg.get("mediaTooLarge"):
+                text = f"{text} (file > 15MB)"
+
             try:
                 contact_id = None
                 used_cached_map = False
@@ -342,13 +351,25 @@ async def evolution_instance_webhook(
                 try:
                     if tags_to_apply:
                         await ghl.add_contact_tags(db, ghl_location, contact_id, tags_to_apply)
-                    await ghl.send_inbound_message(db, ghl_location, contact_id=contact_id, message=text)
+                    await ghl.send_inbound_message(
+                        db,
+                        ghl_location,
+                        contact_id=contact_id,
+                        message=text,
+                        attachments=inbound_attachments,
+                    )
                 except GHLAPIError as inner_exc:
                     if used_cached_map and ("Contact not found" in str(inner_exc) or "404" in str(inner_exc)):
                         contact_id = await ghl.upsert_contact(db, ghl_location, phone=phone, name=push_name)
                         if tags_to_apply:
                             await ghl.add_contact_tags(db, ghl_location, contact_id, tags_to_apply)
-                        await ghl.send_inbound_message(db, ghl_location, contact_id=contact_id, message=text)
+                        await ghl.send_inbound_message(
+                            db,
+                            ghl_location,
+                            contact_id=contact_id,
+                            message=text,
+                            attachments=inbound_attachments,
+                        )
                     else:
                         raise
 
@@ -363,6 +384,42 @@ async def evolution_instance_webhook(
         return {"status": "ok", "event": event, "processed": processed}
 
     return {"status": "ignored", "event": event}
+
+
+def _sign_media_token(media_id: str, exp: int) -> str:
+    secret = (get_settings().webhook_secret or "dev-secret").encode("utf-8")
+    return hmac.new(secret, f"{media_id}:{exp}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _build_signed_media_url(media_id: str, ttl_seconds: int = 300) -> str:
+    settings = get_settings()
+    exp = int(time.time()) + ttl_seconds
+    sig = _sign_media_token(media_id, exp)
+    return f"{settings.normalized_base_url}/webhooks/media/{media_id}?exp={exp}&sig={sig}"
+
+
+@router.get("/media/{media_id}")
+async def proxy_inbound_media(
+    media_id: str,
+    exp: int = Query(...),
+    sig: str = Query(...),
+):
+    """Stream short-lived signed inbound WhatsApp media to GoHighLevel."""
+    if exp < int(time.time()):
+        raise HTTPException(status_code=410, detail="Media link expired.")
+    expected = _sign_media_token(media_id, exp)
+    if not hmac.compare_digest(sig, expected):
+        raise HTTPException(status_code=403, detail="Invalid media signature.")
+
+    try:
+        content, content_type, disposition = await EvolutionClient().download_engine_media(media_id)
+    except EvolutionAPIError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    headers = {}
+    if disposition:
+        headers["Content-Disposition"] = disposition
+    return Response(content=content, media_type=content_type, headers=headers)
 
 
 def _save_contact_route(

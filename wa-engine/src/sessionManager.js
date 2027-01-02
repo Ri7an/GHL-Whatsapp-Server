@@ -1,8 +1,14 @@
+import crypto from "node:crypto";
 import makeWASocket, {
   DisconnectReason,
+  downloadMediaMessage,
   fetchLatestBaileysVersion,
   jidNormalizedUser,
 } from "@whiskeysockets/baileys";
+
+const MAX_INBOUND_MEDIA_BYTES = 15 * 1024 * 1024;
+const MEDIA_CACHE_TTL_MS = 5 * 60 * 1000;
+const MEDIA_CACHE_MAX_ITEMS = 50;
 import QRCode from "qrcode";
 import {
   deleteInstanceAuth,
@@ -30,6 +36,7 @@ export class SessionManager {
     this.pool = pool;
     this.logger = logger;
     this.sessions = new Map();
+    this.mediaCache = new Map();
   }
 
   async restoreAll() {
@@ -161,6 +168,7 @@ export class SessionManager {
         for (const msg of messages || []) {
           if (!msg || !msg.key || msg.key.fromMe) continue;
           const copy = await this._enrichLidMessage(sock, msg);
+          await this._cacheInboundMedia(sock, msg, copy);
           enriched.push(copy);
         }
 
@@ -204,6 +212,81 @@ export class SessionManager {
     }
 
     return enriched;
+  }
+
+  _pruneMediaCache() {
+    const now = Date.now();
+    for (const [id, item] of this.mediaCache.entries()) {
+      if (item.expiresAt <= now) {
+        this.mediaCache.delete(id);
+      }
+    }
+    while (this.mediaCache.size > MEDIA_CACHE_MAX_ITEMS) {
+      const oldestKey = this.mediaCache.keys().next().value;
+      if (!oldestKey) break;
+      this.mediaCache.delete(oldestKey);
+    }
+  }
+
+  async _cacheInboundMedia(sock, rawMsg, enriched) {
+    const m = rawMsg?.message || {};
+    const mediaTypes = [
+      ["imageMessage", "image/jpeg", "image.jpg"],
+      ["videoMessage", "video/mp4", "video.mp4"],
+      ["audioMessage", "audio/ogg", "audio.ogg"],
+      ["documentMessage", "application/octet-stream", "document"],
+    ];
+
+    let found = null;
+    for (const [keyName, fallbackMime, fallbackName] of mediaTypes) {
+      if (m[keyName] && typeof m[keyName] === "object") {
+        found = { obj: m[keyName], fallbackMime, fallbackName };
+        break;
+      }
+    }
+    if (!found) return;
+
+    const rawLen = found.obj.fileLength;
+    const fileLength = typeof rawLen === "number" ? rawLen : Number(rawLen?.low || rawLen || 0);
+    if (fileLength > MAX_INBOUND_MEDIA_BYTES) {
+      enriched.mediaTooLarge = true;
+      return;
+    }
+
+    try {
+      const buffer = await downloadMediaMessage(
+        rawMsg,
+        "buffer",
+        {},
+        { logger: this.logger, reuploadRequest: sock.updateMediaMessage }
+      );
+      if (!buffer || buffer.length > MAX_INBOUND_MEDIA_BYTES) return;
+
+      this._pruneMediaCache();
+      const mediaId = crypto.randomBytes(16).toString("hex");
+      const mimetype = String(found.obj.mimetype || found.fallbackMime).split(";")[0].trim();
+      const filename = String(found.obj.fileName || found.fallbackName);
+
+      this.mediaCache.set(mediaId, {
+        buffer,
+        mimetype,
+        filename,
+        expiresAt: Date.now() + MEDIA_CACHE_TTL_MS,
+      });
+
+      enriched.mediaId = mediaId;
+      enriched.mediaMime = mimetype;
+      enriched.mediaFilename = filename;
+    } catch (err) {
+      this.logger.warn({ err, msgId: rawMsg?.key?.id }, "Failed to download inbound media");
+    }
+  }
+
+  getMedia(mediaId) {
+    this._pruneMediaCache();
+    const item = this.mediaCache.get(mediaId);
+    if (!item) return null;
+    return item;
   }
 
   async _emitWebhook(entry, event, data) {

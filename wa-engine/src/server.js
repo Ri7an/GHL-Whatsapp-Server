@@ -153,6 +153,16 @@ app.post("/chat/whatsappNumbers/:instanceName", async (req, res) => {
   }
 });
 
+app.get("/media/:mediaId", (req, res) => {
+  const item = sessions.getMedia(req.params.mediaId);
+  if (!item) {
+    return res.status(404).json({ error: "Media not found or expired" });
+  }
+  res.setHeader("Content-Type", item.mimetype || "application/octet-stream");
+  res.setHeader("Content-Disposition", `inline; filename="${encodeURIComponent(item.filename || "file")}"`);
+  return res.send(item.buffer);
+});
+
 async function start() {
   await initSchema(pool);
   await sessions.restoreAll();

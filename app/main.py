@@ -44,6 +44,9 @@ def _run_safe_migrations() -> None:
                 conn.execute(text("ALTER TABLE customer_users ADD COLUMN agency_numbers_per_location INTEGER NOT NULL DEFAULT 3"))
             if "agency_expires_at" not in cust_cols:
                 conn.execute(text("ALTER TABLE customer_users ADD COLUMN agency_expires_at DATETIME"))
+            num_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(ghl_numbers)")).fetchall()}
+            if "allowed_group_jids" not in num_cols:
+                conn.execute(text("ALTER TABLE ghl_numbers ADD COLUMN allowed_group_jids TEXT NOT NULL DEFAULT ''"))
         else:
             conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE"))
             conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN IF NOT EXISTS max_numbers INTEGER NOT NULL DEFAULT 1"))
@@ -66,6 +69,7 @@ def _run_safe_migrations() -> None:
             conn.execute(text("ALTER TABLE customer_users ADD COLUMN IF NOT EXISTS agency_max_locations INTEGER NOT NULL DEFAULT 0"))
             conn.execute(text("ALTER TABLE customer_users ADD COLUMN IF NOT EXISTS agency_numbers_per_location INTEGER NOT NULL DEFAULT 3"))
             conn.execute(text("ALTER TABLE customer_users ADD COLUMN IF NOT EXISTS agency_expires_at TIMESTAMPTZ"))
+            conn.execute(text("ALTER TABLE ghl_numbers ADD COLUMN IF NOT EXISTS allowed_group_jids TEXT NOT NULL DEFAULT ''"))
 
 
 settings = get_settings()

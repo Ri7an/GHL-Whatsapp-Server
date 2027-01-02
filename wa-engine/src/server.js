@@ -153,6 +153,16 @@ app.post("/chat/whatsappNumbers/:instanceName", async (req, res) => {
   }
 });
 
+app.get("/group/fetchAll/:instanceName", async (req, res) => {
+  try {
+    const groups = await sessions.listGroups(req.params.instanceName);
+    return res.json(groups);
+  } catch (err) {
+    logger.error({ err }, "GET /group/fetchAll failed");
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 app.get("/media/:mediaId", (req, res) => {
   const item = sessions.getMedia(req.params.mediaId);
   if (!item) {

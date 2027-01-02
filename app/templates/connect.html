@@ -306,8 +306,21 @@
             <input type="text" id="tags-${n.id}" value="${esc(n.default_tags || '')}" ${caps.allow_auto_tags ? '' : 'disabled'} placeholder="e.g. whatsapp, sales-line, vip" />
 
             <div class="toggle-row">
-              <input type="checkbox" id="groups-${n.id}" ${n.allow_groups ? 'checked' : ''} ${caps.allow_groups ? '' : 'disabled'} />
+              <input type="checkbox" id="groups-${n.id}" ${n.allow_groups ? 'checked' : ''} ${caps.allow_groups ? '' : 'disabled'} onchange="toggleGroupPanel(${n.id})" />
               <label for="groups-${n.id}" style="margin:0;cursor:pointer;">Read WhatsApp Group Messages ${caps.allow_groups ? '' : '<span style="color:#d97706;">(Growth/Agency Plan)</span>'}</label>
+            </div>
+
+            <div id="groups-panel-${n.id}" style="display:${(n.allow_groups && caps.allow_groups) ? 'block' : 'none'};margin-top:10px;padding:10px 12px;border:1px solid #e5e7eb;border-radius:8px;background:#fff;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12px;">
+                  <input type="checkbox" id="groups-all-${n.id}" ${n.allowed_group_jids === null ? 'checked' : ''} onchange="toggleGroupAll(${n.id})" />
+                  Sync All Groups (uncheck to choose specific groups)
+                </label>
+                <button type="button" class="btn btn-secondary" style="padding:5px 10px;font-size:12px;" onclick="loadNumberGroups(${n.id})" ${n.wa_status === 'open' ? '' : 'disabled'}>Load Groups</button>
+              </div>
+              <div id="groups-list-${n.id}" style="margin-top:8px;max-height:190px;overflow-y:auto;display:${n.allowed_group_jids === null ? 'none' : 'block'};font-size:12px;color:#4b5563;">
+                ${n.allowed_group_jids !== null ? `<div>${n.allowed_group_jids.length} group(s) selected. Click <strong>Load Groups</strong> to edit list.</div>` : ''}
+              </div>
             </div>
 
             <div style="margin-top:12px;">
@@ -341,15 +354,78 @@
       openQR(data.id, data.label);
     }
 
+    function toggleGroupPanel(numberId) {
+      const checked = document.getElementById(`groups-${numberId}`).checked;
+      const panel = document.getElementById(`groups-panel-${numberId}`);
+      if (panel) panel.style.display = checked ? "block" : "none";
+    }
+
+    function toggleGroupAll(numberId) {
+      const isAll = document.getElementById(`groups-all-${numberId}`).checked;
+      const listEl = document.getElementById(`groups-list-${numberId}`);
+      if (listEl) listEl.style.display = isAll ? "none" : "block";
+    }
+
+    async function loadNumberGroups(numberId) {
+      const listEl = document.getElementById(`groups-list-${numberId}`);
+      const allEl = document.getElementById(`groups-all-${numberId}`);
+      if (allEl) allEl.checked = false;
+      listEl.style.display = "block";
+      listEl.innerHTML = `<div style="color:#6b7280;">Loading WhatsApp groups...</div>`;
+
+      const res = await fetch(`/api/portal/${encodeURIComponent(locationId)}/numbers/${numberId}/groups`);
+      const data = await res.json();
+      if (!res.ok) {
+        listEl.innerHTML = `<div style="color:#dc2626;">${esc(data.detail || "Failed to load groups")}</div>`;
+        return;
+      }
+
+      const groups = data.groups || [];
+      if (!groups.length) {
+        listEl.innerHTML = `<div style="color:#6b7280;">No WhatsApp groups found on this number.</div>`;
+        return;
+      }
+
+      const numObj = (portalData.numbers || []).find(x => x.id === numberId);
+      const savedSet = (numObj && Array.isArray(numObj.allowed_group_jids)) ? new Set(numObj.allowed_group_jids) : null;
+
+      listEl.innerHTML = groups.map(g => {
+        const checked = savedSet ? savedSet.has(g.id) : true;
+        return `
+          <label style="display:flex;align-items:center;gap:8px;padding:4px 0;margin:0;cursor:pointer;font-weight:500;">
+            <input type="checkbox" class="group-cb-${numberId}" value="${esc(g.id)}" ${checked ? 'checked' : ''} />
+            <span>${esc(g.subject)}</span>
+            <span style="color:#9ca3af;font-size:11px;">(${g.size || 0})</span>
+          </label>`;
+      }).join("");
+      listEl.dataset.loaded = "1";
+    }
+
     async function saveSettings(numberId) {
       const default_tags = document.getElementById(`tags-${numberId}`).value;
       const allow_groups = document.getElementById(`groups-${numberId}`).checked;
+      const allEl = document.getElementById(`groups-all-${numberId}`);
+      const listEl = document.getElementById(`groups-list-${numberId}`);
+      const payload = { default_tags, allow_groups };
+
+      if (allow_groups && allEl) {
+        if (allEl.checked) {
+          payload.group_filter_all = true;
+        } else if (listEl && listEl.dataset.loaded === "1") {
+          payload.group_filter_all = false;
+          payload.allowed_group_jids = Array.from(document.querySelectorAll(`.group-cb-${numberId}:checked`)).map(el => el.value);
+        }
+      }
+
       const res = await fetch(`/api/portal/${encodeURIComponent(locationId)}/numbers/${numberId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ default_tags, allow_groups }),
+        body: JSON.stringify(payload),
       });
       if (res.ok) {
+        const saved = await res.json();
+        const numObj = (portalData.numbers || []).find(x => x.id === numberId);
+        if (numObj) numObj.allowed_group_jids = saved.allowed_group_jids ?? null;
         document.getElementById(`saved-${numberId}`).textContent = "Saved!";
         setTimeout(() => { document.getElementById(`saved-${numberId}`).textContent = ""; }, 2000);
       }

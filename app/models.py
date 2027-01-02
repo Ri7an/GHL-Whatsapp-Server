@@ -49,6 +49,7 @@ class GHLNumber(Base):
     phone_number = Column(String(64), nullable=True)
     default_tags = Column(Text, default="", nullable=False)
     allow_groups = Column(Boolean, default=False, nullable=False)
+    allowed_group_jids = Column(Text, default="", nullable=False)
     is_primary = Column(Boolean, default=False, nullable=False)
 
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)

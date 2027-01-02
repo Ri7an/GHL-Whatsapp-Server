@@ -120,6 +120,8 @@ class UpdateNumberSettingsRequest(BaseModel):
     label: Optional[str] = None
     default_tags: Optional[str] = None
     allow_groups: Optional[bool] = None
+    group_filter_all: Optional[bool] = None
+    allowed_group_jids: Optional[list[str]] = None
 
 
 @router.get("/api/portal/{location_id}")
@@ -181,6 +183,7 @@ async def get_portal_state(location_id: str, db: Session = Depends(get_db)):
                 "phone_number": n.phone_number,
                 "default_tags": n.default_tags,
                 "allow_groups": n.allow_groups,
+                "allowed_group_jids": _parse_group_jids(n.allowed_group_jids),
                 "is_primary": n.is_primary,
             }
             for n in numbers
@@ -273,8 +276,49 @@ def update_portal_number(
         if body.allow_groups and not caps["allow_groups"]:
             raise HTTPException(status_code=403, detail="WhatsApp Group sync requires the Growth or Agency plan.")
         num.allow_groups = body.allow_groups
+    if body.group_filter_all is True:
+        num.allowed_group_jids = ""
+    elif body.allowed_group_jids is not None:
+        import json
+        cleaned = [str(j).strip() for j in body.allowed_group_jids if str(j).strip().endswith("@g.us")]
+        num.allowed_group_jids = json.dumps(cleaned)
     db.commit()
-    return {"status": "saved", "id": num.id, "default_tags": num.default_tags, "allow_groups": num.allow_groups}
+    return {
+        "status": "saved",
+        "id": num.id,
+        "default_tags": num.default_tags,
+        "allow_groups": num.allow_groups,
+        "allowed_group_jids": _parse_group_jids(num.allowed_group_jids),
+    }
+
+
+def _parse_group_jids(raw: Optional[str]) -> Optional[list[str]]:
+    if not raw or not raw.strip():
+        return None
+    import json
+    try:
+        parsed = json.loads(raw)
+        return [str(x) for x in parsed] if isinstance(parsed, list) else None
+    except Exception:
+        return None
+
+
+@router.get("/api/portal/{location_id}/numbers/{number_id}/groups")
+async def list_portal_number_groups(location_id: str, number_id: int, db: Session = Depends(get_db)):
+    num = (
+        db.query(GHLNumber)
+        .filter(GHLNumber.id == number_id, GHLNumber.location_id == location_id)
+        .first()
+    )
+    if not num:
+        raise HTTPException(status_code=404, detail="Number not found.")
+    if num.wa_status != "open":
+        raise HTTPException(status_code=400, detail="WhatsApp number must be connected first.")
+    try:
+        groups = await EvolutionClient().fetch_groups(num.instance_name)
+    except EvolutionAPIError as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to fetch WhatsApp groups: {exc}") from exc
+    return {"groups": groups}
 
 
 @router.get("/api/portal/{location_id}/numbers/{number_id}/qr")

@@ -181,6 +181,11 @@ class EvolutionClient:
         """Permanently delete an instance from Evolution API."""
         return await self._request("DELETE", f"/instance/delete/{instance_name}")
 
+    async def fetch_groups(self, instance_name: str) -> list[dict[str, Any]]:
+        """Fetch participating WhatsApp groups for a connected instance."""
+        data = await self._request("GET", f"/group/fetchAll/{instance_name}", timeout=15.0)
+        return data if isinstance(data, list) else []
+
     async def send_text(self, instance_name: str, number: str, text: str) -> dict[str, Any]:
         """Send a plain text message via Evolution API (supports v2 & v1 schemas)."""
         clean_number = normalize_phone_for_whatsapp(number)

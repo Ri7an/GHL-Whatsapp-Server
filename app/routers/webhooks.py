@@ -288,6 +288,15 @@ async def evolution_instance_webhook(
         messages = data if isinstance(data, list) else [data]
         ghl = GHLClient()
         allow_groups = bool(ghl_number.allow_groups) if (ghl_number and caps["allow_groups"]) else False
+        allowed_groups_set: Optional[set[str]] = None
+        if allow_groups and ghl_number and (ghl_number.allowed_group_jids or "").strip():
+            import json
+            try:
+                parsed_groups = json.loads(ghl_number.allowed_group_jids)
+                if isinstance(parsed_groups, list):
+                    allowed_groups_set = {str(g) for g in parsed_groups}
+            except Exception:
+                allowed_groups_set = None
         custom_tags = (
             [t.strip() for t in (ghl_number.default_tags if ghl_number else "").split(",") if t.strip()]
             if caps["allow_auto_tags"]
@@ -307,7 +316,7 @@ async def evolution_instance_webhook(
                 continue
 
             is_group = remote_jid.endswith("@g.us")
-            if is_group and not allow_groups:
+            if is_group and (not allow_groups or (allowed_groups_set is not None and remote_jid not in allowed_groups_set)):
                 continue
 
             phone, is_lid_only = _extract_sender_info(key, msg)

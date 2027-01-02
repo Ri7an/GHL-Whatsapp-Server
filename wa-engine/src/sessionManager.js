@@ -594,4 +594,19 @@ export class SessionManager {
     }
     return results;
   }
+
+  async listGroups(instanceName) {
+    const entry = this.sessions.get(instanceName);
+    if (!entry || !entry.sock || entry.state !== "open") {
+      throw new Error(`Instance ${instanceName} is not connected`);
+    }
+    const groupsMap = await entry.sock.groupFetchAllParticipating();
+    return Object.values(groupsMap || {})
+      .map((g) => ({
+        id: g.id,
+        subject: g.subject || g.id,
+        size: g.size || (Array.isArray(g.participants) ? g.participants.length : 0),
+      }))
+      .sort((a, b) => a.subject.localeCompare(b.subject));
+  }
 }

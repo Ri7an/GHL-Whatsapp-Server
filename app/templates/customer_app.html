@@ -34,9 +34,21 @@
         <div>
           <h2 style="margin:0 0 4px;">Welcome, {{ customer.name }}</h2>
           <div class="muted">Phone: {{ customer.phone }}</div>
+          {% if agency_max and agency_max > 0 %}
+            <div class="muted" style="margin-top:6px;color:#4ade80;">
+              <strong>{{ customer.agency_plan_name or 'Agency' }}:</strong>
+              {{ agency_used }} / {{ agency_max }} Sub-accounts used
+              ({{ customer.agency_numbers_per_location }} WhatsApp # per account)
+            </div>
+          {% endif %}
         </div>
         <a class="btn btn-primary" href="/auth/install" data-i18n="app.connect_ghl">+ Connect GoHighLevel Sub-account</a>
       </div>
+      {% if agency_limit_hit %}
+        <div style="margin-top:12px;padding:10px 14px;border-radius:8px;background:rgba(239,68,68,0.14);border:1px solid rgba(239,68,68,0.4);color:#fca5a5;font-size:13px;">
+          You have reached your Agency limit ({{ agency_used }}/{{ agency_max }} sub-accounts). Contact support to expand your quota.
+        </div>
+      {% endif %}
     </div>
 
     <div class="card">

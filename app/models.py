@@ -128,4 +128,8 @@ class CustomerUser(Base):
     is_verified = Column(Boolean, default=False, nullable=False)
     otp_code = Column(String(16), nullable=True)
     otp_expires_at = Column(DateTime(timezone=True), nullable=True)
+    agency_plan_name = Column(String(64), default="", nullable=False)
+    agency_max_locations = Column(Integer, default=0, nullable=False)
+    agency_numbers_per_location = Column(Integer, default=3, nullable=False)
+    agency_expires_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)

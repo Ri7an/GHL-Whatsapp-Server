@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 import logging
 from sqlalchemy.orm import Session
 
-from app.models import ContactRoute, GHLLocation, GHLNumber, LidMapping, PlatformSettings
+from app.models import ContactRoute, CustomerUser, GHLLocation, GHLNumber, LidMapping, PlatformSettings
 from app.services.evolution import EvolutionAPIError, EvolutionClient
 
 logger = logging.getLogger(__name__)
@@ -29,6 +29,49 @@ def is_subscription_valid(location: GHLLocation) -> bool:
     if exp.tzinfo is None:
         exp = exp.replace(tzinfo=timezone.utc)
     return exp > datetime.now(timezone.utc)
+
+
+def has_active_agency_plan(customer: CustomerUser) -> bool:
+    """Return True if the customer has an active flexible Agency sub-account quota."""
+    if not customer or (customer.agency_max_locations or 0) <= 0:
+        return False
+    exp = customer.agency_expires_at
+    if exp is None:
+        return True
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    return exp > datetime.now(timezone.utc)
+
+
+def check_agency_quota_available(
+    db: Session,
+    customer: CustomerUser,
+    excluding_location_id: str | None = None,
+) -> tuple[bool, int, int]:
+    """
+    Check if a customer with an Agency quota can connect another GHL sub-account.
+    Returns (allowed, used_count, max_locations).
+    """
+    max_locs = int(customer.agency_max_locations or 0)
+    if max_locs <= 0:
+        return True, 0, 0
+
+    query = db.query(GHLLocation).filter(GHLLocation.customer_id == customer.id)
+    if excluding_location_id:
+        query = query.filter(GHLLocation.location_id != excluding_location_id)
+    used = query.count()
+    return used < max_locs, used, max_locs
+
+
+def apply_agency_plan_to_location(customer: CustomerUser, location: GHLLocation) -> None:
+    """Sync the customer's negotiated Agency plan limits and expiry onto a GHLLocation."""
+    if not has_active_agency_plan(customer):
+        return
+    location.plan_name = (customer.agency_plan_name or "Agency").strip() or "Agency"
+    location.billing_cycle = "agency"
+    location.max_numbers = max(1, int(customer.agency_numbers_per_location or 3))
+    location.subscription_expires_at = customer.agency_expires_at
+    location.is_active = True
 
 
 def get_plan_capabilities(location: GHLLocation) -> dict[str, bool]:

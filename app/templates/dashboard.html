@@ -423,6 +423,10 @@
 
       let html = customers.map(c => {
         const joined = c.created_at ? new Date(c.created_at).toLocaleDateString() : "";
+        const agencyMax = Number(c.agency_max_locations || 0);
+        const agencyBadge = agencyMax > 0
+          ? `<span class="badge open" style="margin-left:6px;">${esc(c.agency_plan_name || 'Agency')}: ${c.locations.length}/${agencyMax} accts · ${c.agency_numbers_per_location || 3} #/acct</span>`
+          : "";
         const locsHtml = c.locations.length
           ? c.locations.map(renderLocationRow).join("")
           : `<div class="muted" style="margin-top:8px;font-size:12px;">No GoHighLevel sub-account connected yet.</div>`;
@@ -432,7 +436,11 @@
               <div>
                 <strong style="font-size:15px;">${esc(c.name)}</strong>
                 <span class="badge ${c.is_verified ? 'open' : 'connecting'}" style="margin-left:6px;">${c.is_verified ? 'Verified' : 'Pending OTP'}</span>
+                ${agencyBadge}
                 <div class="muted" style="margin-top:3px;">${esc(c.email)} · ${esc(c.phone)} · Joined ${esc(joined)}</div>
+              </div>
+              <div>
+                <button class="btn-outline btn-sm" onclick="editCustomerAgency(${c.id}, ${agencyMax}, ${c.agency_numbers_per_location || 3}, '${esc(c.agency_plan_name || 'Agency')}')">Agency Deal</button>
               </div>
             </div>
             ${locsHtml}
@@ -447,6 +455,42 @@
           </div>`;
       }
       box.innerHTML = html;
+    }
+    async function editCustomerAgency(customerId, curMax, curNums, curName) {
+      const maxStr = prompt("Max GHL Sub-accounts allowed for this Agency (0 = disable Agency quota):", String(curMax || 5));
+      if (maxStr === null) return;
+      const agency_max_locations = parseInt(maxStr.trim(), 10);
+      if (isNaN(agency_max_locations) || agency_max_locations < 0) return alert("Enter a valid number >= 0");
+
+      let agency_numbers_per_location = curNums || 3;
+      let agency_plan_name = curName || "Agency";
+      let extend_days = null;
+
+      if (agency_max_locations > 0) {
+        const numsStr = prompt("WhatsApp numbers allowed per Sub-account:", String(curNums || 3));
+        if (numsStr === null) return;
+        agency_numbers_per_location = Math.max(1, parseInt(numsStr.trim(), 10) || 3);
+
+        const nameStr = prompt("Agency plan label (e.g. Agency 10, Custom Deal):", curName || "Agency");
+        if (nameStr === null) return;
+        agency_plan_name = nameStr.trim() || "Agency";
+
+        const daysStr = prompt("Add/Extend Agency subscription days (e.g. 30, 90, 365; blank to keep current):", "30");
+        if (daysStr === null) return;
+        const parsedDays = parseInt(daysStr.trim(), 10);
+        if (parsedDays && parsedDays > 0) extend_days = parsedDays;
+      }
+
+      const body = {
+        agency_plan_name,
+        agency_max_locations,
+        agency_numbers_per_location,
+        sync_existing: true,
+      };
+      if (extend_days) body.extend_days = extend_days;
+
+      await api(`/v1/admin/customers/${customerId}/agency`, { method: "POST", body: JSON.stringify(body) });
+      toast("Agency deal updated"); await refreshAll();
     }
     async function editGhlSub(locationId, currentPlan) {
       const plan_name = prompt("Plan name (e.g. Standard, Pro, Agency):", currentPlan);

@@ -17,7 +17,12 @@ from app.services.evolution import (
     extract_qr_base64,
 )
 from app.services.security import check_rate_limit, decrypt_secret, encrypt_secret, get_client_ip
-from app.services.subscription import cleanup_ghl_location, get_or_create_platform_settings
+from app.services.subscription import (
+    apply_agency_plan_to_location,
+    cleanup_ghl_location,
+    get_or_create_platform_settings,
+    has_active_agency_plan,
+)
 
 router = APIRouter(prefix="/v1/admin", tags=["GHL Admin"])
 
@@ -142,6 +147,10 @@ def admin_overview(db: Session = Depends(get_db)):
                 "email": c.email,
                 "phone": c.phone,
                 "is_verified": c.is_verified,
+                "agency_plan_name": c.agency_plan_name,
+                "agency_max_locations": c.agency_max_locations,
+                "agency_numbers_per_location": c.agency_numbers_per_location,
+                "agency_expires_at": c.agency_expires_at.isoformat() if c.agency_expires_at else None,
                 "created_at": c.created_at.isoformat() if c.created_at else None,
                 "locations": locs_by_customer.get(c.id, []),
             }
@@ -189,6 +198,60 @@ def update_ghl_plan(location_id: str, body: UpdateGHLPlanRequest, db: Session = 
         "plan_name": loc.plan_name,
         "billing_cycle": loc.billing_cycle,
         "subscription_expires_at": loc.subscription_expires_at.isoformat() if loc.subscription_expires_at else None,
+    }
+
+
+class UpdateCustomerAgencyRequest(BaseModel):
+    agency_plan_name: Optional[str] = Field(default=None, max_length=64)
+    agency_max_locations: int = Field(..., ge=0, le=500)
+    agency_numbers_per_location: int = Field(default=3, ge=1, le=50)
+    extend_days: Optional[int] = Field(default=None, ge=1, le=3650)
+    sync_existing: bool = True
+
+
+@router.post("/customers/{customer_id}/agency", dependencies=[Depends(require_admin)])
+def update_customer_agency_plan(
+    customer_id: int,
+    body: UpdateCustomerAgencyRequest,
+    db: Session = Depends(get_db),
+):
+    from datetime import datetime, timedelta, timezone
+
+    customer = db.query(CustomerUser).filter(CustomerUser.id == customer_id).first()
+    if not customer:
+        raise HTTPException(status_code=404, detail="Customer not found.")
+
+    if body.agency_plan_name is not None:
+        customer.agency_plan_name = body.agency_plan_name.strip() or "Agency"
+    elif not customer.agency_plan_name:
+        customer.agency_plan_name = "Agency"
+
+    customer.agency_max_locations = body.agency_max_locations
+    customer.agency_numbers_per_location = body.agency_numbers_per_location
+
+    if body.extend_days is not None:
+        now = datetime.now(timezone.utc)
+        base = customer.agency_expires_at
+        if base and base.tzinfo is None:
+            base = base.replace(tzinfo=timezone.utc)
+        start = base if (base and base > now) else now
+        customer.agency_expires_at = start + timedelta(days=body.extend_days)
+
+    synced_count = 0
+    if body.sync_existing and body.agency_max_locations > 0 and has_active_agency_plan(customer):
+        locs = db.query(GHLLocation).filter(GHLLocation.customer_id == customer.id).all()
+        for loc in locs:
+            apply_agency_plan_to_location(customer, loc)
+            synced_count += 1
+
+    db.commit()
+    return {
+        "customer_id": customer.id,
+        "agency_plan_name": customer.agency_plan_name,
+        "agency_max_locations": customer.agency_max_locations,
+        "agency_numbers_per_location": customer.agency_numbers_per_location,
+        "agency_expires_at": customer.agency_expires_at.isoformat() if customer.agency_expires_at else None,
+        "synced_locations": synced_count,
     }
 
 

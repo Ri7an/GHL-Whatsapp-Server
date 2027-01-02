@@ -23,7 +23,12 @@ from app.services.security import (
     get_client_ip,
     record_otp_failure,
 )
-from app.services.subscription import get_or_create_platform_settings
+from app.services.subscription import (
+    apply_agency_plan_to_location,
+    check_agency_quota_available,
+    get_or_create_platform_settings,
+    has_active_agency_plan,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Customer"])
@@ -137,6 +142,7 @@ async def customer_portal_page(
         .all()
     )
     ps = get_or_create_platform_settings(db)
+    _, agency_used, agency_max = check_agency_quota_available(db, customer)
     return templates.TemplateResponse(
         request=request,
         name="customer_app.html",
@@ -145,6 +151,10 @@ async def customer_portal_page(
             "customer": customer,
             "locations": locations,
             "trial_days": ps.trial_days,
+            "agency_used": len(locations),
+            "agency_max": agency_max,
+            "agency_active": has_active_agency_plan(customer),
+            "agency_limit_hit": request.query_params.get("agency_limit") == "1",
         },
     )
 
@@ -154,7 +164,14 @@ def _link_location_if_needed(db: Session, customer_id: int, location_id: Optiona
         return
     loc = db.query(GHLLocation).filter(GHLLocation.location_id == location_id.strip()).first()
     if loc and not loc.customer_id:
+        customer = db.query(CustomerUser).filter(CustomerUser.id == customer_id).first()
+        if customer and (customer.agency_max_locations or 0) > 0:
+            allowed, _, _ = check_agency_quota_available(db, customer, excluding_location_id=loc.location_id)
+            if not allowed:
+                return
         loc.customer_id = customer_id
+        if customer and has_active_agency_plan(customer):
+            apply_agency_plan_to_location(customer, loc)
         db.commit()
 
 

@@ -35,6 +35,15 @@ def _run_safe_migrations() -> None:
                 conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN billing_cycle VARCHAR(32) NOT NULL DEFAULT 'monthly'"))
             if "subscription_expires_at" not in cols:
                 conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN subscription_expires_at DATETIME"))
+            cust_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(customer_users)")).fetchall()}
+            if "agency_plan_name" not in cust_cols:
+                conn.execute(text("ALTER TABLE customer_users ADD COLUMN agency_plan_name VARCHAR(64) NOT NULL DEFAULT ''"))
+            if "agency_max_locations" not in cust_cols:
+                conn.execute(text("ALTER TABLE customer_users ADD COLUMN agency_max_locations INTEGER NOT NULL DEFAULT 0"))
+            if "agency_numbers_per_location" not in cust_cols:
+                conn.execute(text("ALTER TABLE customer_users ADD COLUMN agency_numbers_per_location INTEGER NOT NULL DEFAULT 3"))
+            if "agency_expires_at" not in cust_cols:
+                conn.execute(text("ALTER TABLE customer_users ADD COLUMN agency_expires_at DATETIME"))
         else:
             conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE"))
             conn.execute(text("ALTER TABLE ghl_locations ADD COLUMN IF NOT EXISTS max_numbers INTEGER NOT NULL DEFAULT 1"))
@@ -53,6 +62,10 @@ def _run_safe_migrations() -> None:
             conn.execute(text("ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS smtp_password VARCHAR(256) NOT NULL DEFAULT ''"))
             conn.execute(text("ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS smtp_from_email VARCHAR(160) NOT NULL DEFAULT ''"))
             conn.execute(text("ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS wa_otp_enabled BOOLEAN NOT NULL DEFAULT FALSE"))
+            conn.execute(text("ALTER TABLE customer_users ADD COLUMN IF NOT EXISTS agency_plan_name VARCHAR(64) NOT NULL DEFAULT ''"))
+            conn.execute(text("ALTER TABLE customer_users ADD COLUMN IF NOT EXISTS agency_max_locations INTEGER NOT NULL DEFAULT 0"))
+            conn.execute(text("ALTER TABLE customer_users ADD COLUMN IF NOT EXISTS agency_numbers_per_location INTEGER NOT NULL DEFAULT 3"))
+            conn.execute(text("ALTER TABLE customer_users ADD COLUMN IF NOT EXISTS agency_expires_at TIMESTAMPTZ"))
 
 
 settings = get_settings()

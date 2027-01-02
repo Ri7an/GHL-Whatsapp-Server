@@ -525,9 +525,35 @@ export class SessionManager {
     if (!jid) {
       throw new Error("Invalid recipient number");
     }
-    const sent = await entry.sock.sendMessage(jid, { text: String(text || "") });
-    this._rememberSentMsg(sent);
-    return await this._attachLidIfKnown(entry.sock, jid, sent || {});
+    const prev = entry.sendQueue || Promise.resolve();
+    const task = prev.catch(() => {}).then(async () => {
+      try {
+        await entry.sock.presenceSubscribe(jid);
+      } catch {
+        // Best-effort
+      }
+      try {
+        await entry.sock.sendPresenceUpdate("composing", jid);
+      } catch {
+        // Best-effort
+      }
+      const typingMs = 1000 + Math.floor(Math.random() * 1200);
+      await new Promise((r) => setTimeout(r, typingMs));
+      try {
+        await entry.sock.sendPresenceUpdate("paused", jid);
+      } catch {
+        // Best-effort
+      }
+
+      const sent = await entry.sock.sendMessage(jid, { text: String(text || "") });
+      this._rememberSentMsg(sent);
+      const res = await this._attachLidIfKnown(entry.sock, jid, sent || {});
+      const cooldownMs = 600 + Math.floor(Math.random() * 700);
+      await new Promise((r) => setTimeout(r, cooldownMs));
+      return res;
+    });
+    entry.sendQueue = task;
+    return await task;
   }
 
   async sendMedia(instanceName, number, mediaUrl, mediatype = "document", caption = "", fileName = null) {
@@ -565,9 +591,31 @@ export class SessionManager {
       };
     }
 
-    const sent = await entry.sock.sendMessage(jid, payload);
-    this._rememberSentMsg(sent);
-    return await this._attachLidIfKnown(entry.sock, jid, sent || {});
+    const presenceType = mediatype === "audio" ? "recording" : "composing";
+    const prev = entry.sendQueue || Promise.resolve();
+    const task = prev.catch(() => {}).then(async () => {
+      try {
+        await entry.sock.sendPresenceUpdate(presenceType, jid);
+      } catch {
+        // Best-effort
+      }
+      const typingMs = 1000 + Math.floor(Math.random() * 1200);
+      await new Promise((r) => setTimeout(r, typingMs));
+      try {
+        await entry.sock.sendPresenceUpdate("paused", jid);
+      } catch {
+        // Best-effort
+      }
+
+      const sent = await entry.sock.sendMessage(jid, payload);
+      this._rememberSentMsg(sent);
+      const res = await this._attachLidIfKnown(entry.sock, jid, sent || {});
+      const cooldownMs = 600 + Math.floor(Math.random() * 700);
+      await new Promise((r) => setTimeout(r, cooldownMs));
+      return res;
+    });
+    entry.sendQueue = task;
+    return await task;
   }
 
   async lookupWhatsappNumbers(instanceName, numbers) {

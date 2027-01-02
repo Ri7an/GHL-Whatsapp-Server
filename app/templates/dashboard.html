@@ -187,6 +187,29 @@
             </div>
           </div>
 
+          <h2 style="margin-top:24px;">WhatsApp OTP Sender (Your Own Number)</h2>
+          <p class="muted">Connect your own WhatsApp number to send signup verification OTPs directly via WhatsApp (in addition to Email).</p>
+          <div class="instance-row" style="margin-top:10px;">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <select id="wa-otp-enabled" style="padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;">
+                <option value="false">Disabled</option>
+                <option value="true">Enabled</option>
+              </select>
+              <span id="wa-otp-badge" class="badge close">close</span>
+              <span id="wa-otp-phone" class="muted">Not connected</span>
+            </div>
+            <div class="row">
+              <button class="btn btn-sm" onclick="loadAdminOtpWa()">Refresh</button>
+              <button class="btn btn-primary btn-sm" id="wa-otp-qr-btn" onclick="openAdminOtpQr()">Connect / Scan QR</button>
+              <button class="btn btn-danger btn-sm" id="wa-otp-logout-btn" style="display:none;" onclick="logoutAdminOtpWa()">Disconnect</button>
+            </div>
+          </div>
+          <div id="admin-qr-wrap" style="display:none;margin-top:14px;padding:16px;border-radius:10px;background:var(--surface-2);text-align:center;">
+            <div class="muted" style="margin-bottom:8px;">Scan with WhatsApp &gt; Linked Devices</div>
+            <div id="admin-qr-box" style="background:#fff;padding:10px;border-radius:10px;display:inline-block;">Loading QR...</div>
+            <div style="margin-top:10px;"><button class="btn btn-sm" onclick="closeAdminOtpQr()">Close QR</button></div>
+          </div>
+
           <h2 style="margin-top:22px;">Trial &amp; Monthly Plan Pricing</h2>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;">
             <div>
@@ -280,7 +303,36 @@
       document.getElementById("stat-ghl").textContent = OVERVIEW.stats.ghl_locations_count;
       document.getElementById("stat-online").textContent = OVERVIEW.stats.connected_numbers;
       renderGHL();
-      await Promise.all([loadErrors(), loadPaymobSettings()]);
+      await Promise.all([loadErrors(), loadPaymobSettings(), loadAdminOtpWa()]);
+    }
+    async function loadAdminOtpWa() {
+      try {
+        const st = await api("/v1/admin/otp-wa/status");
+        const badge = document.getElementById("wa-otp-badge");
+        badge.textContent = st.state;
+        badge.className = `badge ${st.state}`;
+        document.getElementById("wa-otp-phone").textContent = st.phone ? `+${st.phone}` : "Not connected";
+        document.getElementById("wa-otp-qr-btn").style.display = st.state === "open" ? "none" : "inline-flex";
+        document.getElementById("wa-otp-logout-btn").style.display = st.state === "open" ? "inline-flex" : "none";
+        if (st.state === "open") closeAdminOtpQr();
+      } catch {}
+    }
+    async function openAdminOtpQr() {
+      document.getElementById("admin-qr-wrap").style.display = "block";
+      document.getElementById("admin-qr-box").textContent = "Loading QR...";
+      const res = await api("/v1/admin/otp-wa/qr", { method: "POST" });
+      if (res.base64) {
+        const src = res.base64.startsWith("data:") ? res.base64 : `data:image/png;base64,${res.base64}`;
+        document.getElementById("admin-qr-box").innerHTML = `<img src="${src}" style="width:200px;height:200px;" />`;
+      } else {
+        document.getElementById("admin-qr-box").textContent = "QR not ready yet. Click Connect / Scan QR again.";
+      }
+    }
+    function closeAdminOtpQr() { document.getElementById("admin-qr-wrap").style.display = "none"; }
+    async function logoutAdminOtpWa() {
+      if (!confirm("Disconnect Admin WhatsApp OTP number?")) return;
+      await api("/v1/admin/otp-wa/logout", { method: "POST" });
+      toast("Disconnected"); await loadAdminOtpWa();
     }
     async function loadPaymobSettings() {
       const s = await api("/v1/admin/settings");
@@ -304,6 +356,7 @@
       document.getElementById("smtp-user").value = s.smtp_user || "";
       document.getElementById("smtp-password").value = s.smtp_password || "";
       document.getElementById("smtp-from").value = s.smtp_from_email || "";
+      document.getElementById("wa-otp-enabled").value = s.wa_otp_enabled ? "true" : "false";
       document.getElementById("pm-webhook-url").textContent = `${location.origin}/webhooks/paymob`;
       document.getElementById("pm-return-url").textContent = `${location.origin}/billing/paymob/return`;
     }
@@ -325,6 +378,7 @@
         smtp_user: document.getElementById("smtp-user").value.trim(),
         smtp_password: document.getElementById("smtp-password").value,
         smtp_from_email: document.getElementById("smtp-from").value.trim(),
+        wa_otp_enabled: document.getElementById("wa-otp-enabled").value === "true",
         trial_days: parseInt(document.getElementById("pm-trial-days").value, 10) || 7,
         starter_price: parseInt(document.getElementById("pm-starter-price").value, 10) || 1000,
         growth_price: parseInt(document.getElementById("pm-growth-price").value, 10) || 2000,

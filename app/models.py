@@ -105,6 +105,7 @@ class PlatformSettings(Base):
     smtp_user = Column(String(160), default="", nullable=False)
     smtp_password = Column(String(256), default="", nullable=False)
     smtp_from_email = Column(String(160), default="", nullable=False)
+    wa_otp_enabled = Column(Boolean, default=False, nullable=False)
 
     trial_days = Column(Integer, default=7, nullable=False)
     starter_price = Column(Integer, default=1000, nullable=False)

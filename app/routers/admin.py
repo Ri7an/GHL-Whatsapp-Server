@@ -10,7 +10,12 @@ from app.config import get_settings
 from app.database import get_db
 from app.models import CustomerUser, GHLLocation, GHLNumber
 from app.services.error_log import clear_errors, get_errors
-from app.services.evolution import EvolutionClient
+from app.services.evolution import (
+    EvolutionAPIError,
+    EvolutionClient,
+    extract_owner_phone,
+    extract_qr_base64,
+)
 from app.services.subscription import get_or_create_platform_settings
 
 router = APIRouter(prefix="/v1/admin", tags=["GHL Admin"])
@@ -210,6 +215,7 @@ class PlatformSettingsRequest(BaseModel):
     smtp_user: str = ""
     smtp_password: str = ""
     smtp_from_email: str = ""
+    wa_otp_enabled: bool = False
     trial_days: int = Field(default=7, ge=1, le=90)
     starter_price: int = Field(default=1000, ge=1)
     growth_price: int = Field(default=2000, ge=1)
@@ -236,6 +242,7 @@ def get_platform_settings(db: Session = Depends(get_db)):
         "smtp_user": ps.smtp_user,
         "smtp_password": ps.smtp_password,
         "smtp_from_email": ps.smtp_from_email,
+        "wa_otp_enabled": ps.wa_otp_enabled,
         "trial_days": ps.trial_days,
         "starter_price": ps.starter_price,
         "growth_price": ps.growth_price,
@@ -262,9 +269,48 @@ def update_platform_settings(body: PlatformSettingsRequest, db: Session = Depend
     ps.smtp_user = body.smtp_user.strip()
     ps.smtp_password = body.smtp_password
     ps.smtp_from_email = body.smtp_from_email.strip()
+    ps.wa_otp_enabled = body.wa_otp_enabled
     ps.trial_days = body.trial_days
     ps.starter_price = body.starter_price
     ps.growth_price = body.growth_price
     ps.agency_price = body.agency_price
     db.commit()
     return {"status": "saved"}
+
+
+def _admin_otp_instance_name() -> str:
+    return f"{get_settings().instance_prefix}admin_otp"
+
+
+@router.get("/otp-wa/status", dependencies=[Depends(require_admin)])
+async def get_admin_otp_wa_status():
+    instance_name = _admin_otp_instance_name()
+    try:
+        state_resp = await EvolutionClient().get_connection_state(instance_name)
+        info = state_resp.get("instance") or state_resp
+        return {
+            "instance_name": instance_name,
+            "state": str(info.get("state") or "close"),
+            "phone": extract_owner_phone(state_resp),
+        }
+    except EvolutionAPIError:
+        return {"instance_name": instance_name, "state": "close", "phone": None}
+
+
+@router.post("/otp-wa/qr", dependencies=[Depends(require_admin)])
+async def get_admin_otp_wa_qr():
+    instance_name = _admin_otp_instance_name()
+    evo = EvolutionClient()
+    try:
+        qr_data = await evo.connect_instance(instance_name)
+    except EvolutionAPIError:
+        await evo.create_instance(instance_name)
+        qr_data = await evo.connect_instance(instance_name)
+    return {"instance_name": instance_name, "base64": extract_qr_base64(qr_data)}
+
+
+@router.post("/otp-wa/logout", dependencies=[Depends(require_admin)])
+async def logout_admin_otp_wa():
+    instance_name = _admin_otp_instance_name()
+    await EvolutionClient().logout_instance(instance_name)
+    return {"status": "logged_out"}

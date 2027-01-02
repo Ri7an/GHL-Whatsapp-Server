@@ -15,6 +15,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.models import CustomerUser, GHLLocation
 from app.services.error_log import record_error
+from app.services.evolution import EvolutionAPIError, EvolutionClient
 from app.services.mailer import send_otp_email
 from app.services.subscription import get_or_create_platform_settings
 
@@ -158,7 +159,9 @@ async def customer_signup(body: SignupRequest, response: Response, db: Session =
         raise HTTPException(status_code=400, detail="This email is already registered. Please log in.")
 
     ps = get_or_create_platform_settings(db)
-    require_otp = bool(ps.smtp_enabled and ps.smtp_host)
+    email_otp_on = bool(ps.smtp_enabled and ps.smtp_host)
+    wa_otp_on = bool(ps.wa_otp_enabled)
+    require_otp = email_otp_on or wa_otp_on
     otp_code = f"{secrets.randbelow(900000) + 100000}" if require_otp else None
     otp_exp = (datetime.now(timezone.utc) + timedelta(minutes=15)) if require_otp else None
 
@@ -185,16 +188,42 @@ async def customer_signup(body: SignupRequest, response: Response, db: Session =
     db.refresh(customer)
 
     if require_otp and otp_code:
-        try:
-            await send_otp_email(ps, clean_email, customer.name, otp_code, get_settings().app_name)
-        except Exception as exc:
-            logger.error("Failed to send OTP email to %s: %s", clean_email, exc)
-            record_error("smtp", str(exc), instance_name=clean_email)
-            raise HTTPException(status_code=502, detail="Could not send verification email. Please check SMTP settings.") from exc
+        delivered = await _deliver_otp(ps, customer, otp_code)
+        if not delivered:
+            raise HTTPException(status_code=502, detail="Could not send verification code. Please check OTP channel settings.")
         return {"status": "otp_required", "email": clean_email}
 
     _set_customer_cookie(response, customer.id)
     return {"status": "verified", "redirect": "/app"}
+
+
+async def _deliver_otp(ps, customer: CustomerUser, otp_code: str) -> bool:
+    app_name = get_settings().app_name
+    any_sent = False
+
+    if ps.smtp_enabled and ps.smtp_host:
+        try:
+            await send_otp_email(ps, customer.email, customer.name, otp_code, app_name)
+            any_sent = True
+        except Exception as exc:
+            logger.error("Failed to send OTP email to %s: %s", customer.email, exc)
+            record_error("smtp", str(exc), instance_name=customer.email)
+
+    if ps.wa_otp_enabled:
+        wa_instance = f"{get_settings().instance_prefix}admin_otp"
+        text = (
+            f"*{app_name}*\n"
+            f"Hi {customer.name}, your verification code is: *{otp_code}*\n"
+            "Valid for 15 minutes."
+        )
+        try:
+            await EvolutionClient().send_text(wa_instance, customer.phone, text)
+            any_sent = True
+        except EvolutionAPIError as exc:
+            logger.error("Failed to send WhatsApp OTP to %s: %s", customer.phone, exc)
+            record_error("wa_otp", str(exc), instance_name=wa_instance)
+
+    return any_sent
 
 
 class VerifyOTPRequest(BaseModel):
@@ -245,15 +274,17 @@ async def resend_otp(body: ResendOTPRequest, db: Session = Depends(get_db)):
         return {"status": "already_verified"}
 
     ps = get_or_create_platform_settings(db)
-    if not ps.smtp_enabled or not ps.smtp_host:
-        raise HTTPException(status_code=400, detail="Email verification is not enabled.")
+    if not (ps.smtp_enabled and ps.smtp_host) and not ps.wa_otp_enabled:
+        raise HTTPException(status_code=400, detail="OTP verification is not enabled.")
 
     otp_code = f"{secrets.randbelow(900000) + 100000}"
     customer.otp_code = otp_code
     customer.otp_expires_at = datetime.now(timezone.utc) + timedelta(minutes=15)
     db.commit()
 
-    await send_otp_email(ps, clean_email, customer.name, otp_code, get_settings().app_name)
+    delivered = await _deliver_otp(ps, customer, otp_code)
+    if not delivered:
+        raise HTTPException(status_code=502, detail="Could not resend verification code.")
     return {"status": "sent"}
 
 

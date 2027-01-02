@@ -51,6 +51,7 @@ def _run_safe_migrations() -> None:
             conn.execute(text("ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS smtp_user VARCHAR(160) NOT NULL DEFAULT ''"))
             conn.execute(text("ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS smtp_password VARCHAR(256) NOT NULL DEFAULT ''"))
             conn.execute(text("ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS smtp_from_email VARCHAR(160) NOT NULL DEFAULT ''"))
+            conn.execute(text("ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS wa_otp_enabled BOOLEAN NOT NULL DEFAULT FALSE"))
 
 
 settings = get_settings()
